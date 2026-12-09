@@ -5,7 +5,7 @@ loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog
 
 Boards (per 2026-12-09 night fleet roster — supersedes the single-board note):
 - **aml-rouge-b @ root@192.168.1.127** — DEV board.
-- **aml-rouge-d @ root@192.168.1.136** — VALIDATION board.
+- **aml-rouge-d @ root@192.168.1.136** — VALIDATION board. **LEASED AS PRIMARY DEV BOARD 2026-12-10 00:35→08:30 CET** (user order: HEVC machine freed for GE2D while .127 awaits SD recovery) — run ALL dev+validation steps on .136 in this window; HEVC loop is barred from it until 08:30.
 NEVER touch .104 (HEVC), .178 (encoder), .197 (HDMI box), or any other machine.
 
 ## Goal ("done")
