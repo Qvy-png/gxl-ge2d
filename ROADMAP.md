@@ -3,10 +3,11 @@
 Loop: `ge2d-work-loop`. Each tick: read this + skill `v4l2-vpu-benchmarking` (build
 loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog, commit.
 
-Boards (both root, fatbird default key):
-- **aml-rouge-b @ 192.168.1.127** — DEV board (WiFi + HDMI healthy).
-- **aml-rouge-d @ 192.168.1.136** — VALIDATION board (parallel experiments, soak arms).
-NEVER touch .104 (HEVC), .178 (encoder), .197 (HDMI box) from this loop.
+Boards:
+- **aml-rouge-b @ root@192.168.1.127** — DEV + sequential VALIDATION (dev step on one
+  tick, its validation pass on the next; same board, never both roles in one tick).
+  (Second board .136 was reassigned to HEVC sampling 2026-12-09 — do NOT touch it.)
+NEVER touch .104 (HEVC), .178 (encoder), .136 (HEVC sampling arm), .197 (HDMI box), or any other machine.
 
 ## Goal ("done")
 Mainline `drivers/media/platform/amlogic/meson-ge2d/` gains working GXL support:
