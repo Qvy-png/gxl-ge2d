@@ -85,3 +85,4 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   v4l2-ctl on .136 (apt v4l-utils) AND canvas addressing — GXL has NO direct
   BADDR regs, mainline driver writes them unconditionally → jobs will hit wrong
   regs; port canvas path (meson_canvas_get + v4l2 m2m) per Libre reference.
+- **2026-12-09 late — rouge-b (.127) eMMC CONFIRMED DEAD for big reads** (UART-diagnosed: small reads OK, vmlinuz/uInitrd ext4load fails 100%, 3/3 retries; u-boot at => is reachable, board otherwise healthy, DDR trains PASS). Recovery = SD boot: user to hand a microSD, fatbird will write Aml-q96x-rouge 7.2.8 img + install 7.2.15-Pf800 debs + disable /cpu-boost (rouge-c on same family proved 1632-marginal; assume worst). Until then .136 remains DEV+VALIDATION board.
