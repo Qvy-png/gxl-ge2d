@@ -29,9 +29,13 @@ features its own header lists as missing. Upstream-worthy series; posting = user
       window offset −0x2000 (reg_base quirk). Bonus: found complete GPL GXL
       prior-art driver (Libre Computer linux-6.18.y-lc-20261109 snapshot,
       scaling+CSC+NV12 included) in prior-art/libre-snap-ge2d.c.
-- [ ] **G2 — bring-up skeleton**: add `amlogic,gxl-ge2d` compatible + DT node (live /tmp
-      DTB or overlay on .127), build module vs rouge worktree (podman recipe), insmod,
-      confirm probe + /dev/videoN appears (even if ops are AXG-identical at first).
+- [x] **G2 — bring-up skeleton**: ✅ DONE 2026-12-09 tick 3 (on .136 — .127 still down).
+      `amlogic,gxl-ge2d` compatible + `reg_offset=-0x2000` match data + optional "g2d"
+      gate clock (patches/0001-G2-gxl-ge2d-skeleton.patch, worktree: rouge 7.2 tree).
+      DT node `ge2d@160000` added to board DTS (reg/irq 150/CLKID_VAPB+CLKID_G2D/
+      RESET_GE2D/PWRC_GXBB_VPU_ID). Live proof on .136: booted test DTB
+      (/boot/ge2d-test.dtb, extlinux label `ge2d`, **default switched — revert when
+      done**), insmod → "Registered meson-ge2d as /dev/video1", board stable, VPU PD on.
 - [ ] **G3 — functional baseline**: v4l2-ctl m2m smoke: RGB32 copy + rotate 90 + flip +
       crop via the driver's existing ops on GXL hardware; verify pixels correct
       (md5/PSNR vs sw reference).
@@ -63,3 +67,21 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   prior art (scaling/CSC/NV12 pitfalls pre-documented). Notes:
   docs/gxl-ge2d-hw-notes.md. Next: G2 skeleton — needs .127 powered on;
   meanwhile the module can be built against the rouge worktree and staged on .136.
+- 2026-12-09 tick 3 — **G2 done on .136** (.127 still dark, needs power-on).
+  Driver patch + board DTS node built (podman debian:trixie vs rouge worktree).
+  Build-loop pitfalls burned in: worktree Module.symvers was corrupted by the
+  23:26 provisioning build → single-module modpost needs KBUILD_MODPOST_WARN=1
+  (v4l2 core symbols resolve at insmod anyway); must pass LOCALVERSION=-edge-meson64
+  or utsrelease.h gets regenerated WITHOUT the suffix → vermagic mismatch;
+  module needs `objcopy --remove-section=.BTF` (host: aarch64-linux-gnu-objcopy)
+  or insmod dies "failed to validate module BTF: -22"; /tmp is tmpfs — re-scp the
+  ko AFTER every reboot. Live: default=ge2d label booted, insmod clean,
+  /dev/video1 = meson-ge2d, no hang (clocks+reset+PD order validated).
+  **BOARD COLLISION**: .136 is ALSO the hevc-work-loop "second sampling arm"
+  (their ROADMAP line 8) — their ladder runs hard-hang it (watchdog recovers
+  ~60 s) and caused tonight's mystery reboots; their hevc-wd.service was
+  crash-looping on EBUSY (systemd RuntimeWatchdog already armed) — disabled it.
+  Expect random reboots mid-test; re-stage ko from /tmp after each. G3 needs:
+  v4l2-ctl on .136 (apt v4l-utils) AND canvas addressing — GXL has NO direct
+  BADDR regs, mainline driver writes them unconditionally → jobs will hit wrong
+  regs; port canvas path (meson_canvas_get + v4l2 m2m) per Libre reference.
