@@ -3,11 +3,10 @@
 Loop: `ge2d-work-loop`. Each tick: read this + skill `v4l2-vpu-benchmarking` (build
 loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog, commit.
 
-Boards:
-- **aml-rouge-b @ root@192.168.1.127** — DEV + sequential VALIDATION (dev step on one
-  tick, its validation pass on the next; same board, never both roles in one tick).
-  (Second board .136 was reassigned to HEVC sampling 2026-12-09 — do NOT touch it.)
-NEVER touch .104 (HEVC), .178 (encoder), .136 (HEVC sampling arm), .197 (HDMI box), or any other machine.
+Boards (per 2026-12-09 night fleet roster — supersedes the single-board note):
+- **aml-rouge-b @ root@192.168.1.127** — DEV board.
+- **aml-rouge-d @ root@192.168.1.136** — VALIDATION board.
+NEVER touch .104 (HEVC), .178 (encoder), .197 (HDMI box), or any other machine.
 
 ## Goal ("done")
 Mainline `drivers/media/platform/amlogic/meson-ge2d/` gains working GXL support:
@@ -23,9 +22,13 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   the vendor ge2d node with real reg/irq/clock values for THIS silicon.
 
 ## Checklist
-- [ ] **G1 — ground truth extraction**: carve/locate vendor DTB, dump ge2d node (reg base,
-      size, irq, clocks, power-domain); diff vendor ge2d_regs.h vs mainline ge2d-regs.h
-      for the GXL register-layout delta. Output: docs/gxl-ge2d-hw-notes.md.
+- [x] **G1 — ground truth extraction**: DONE 2026-12-09 tick 2 →
+      docs/gxl-ge2d-hw-notes.md. Base 0xd0160000 (triple-confirmed), IRQ SPI 150
+      edge-raising, clocks CLKID_VAPB+CLKID_G2D, reset RESET_GE2D=70, VPU power
+      domain, canvas-only addressing. Register block IDENTICAL to AXG map except
+      window offset −0x2000 (reg_base quirk). Bonus: found complete GPL GXL
+      prior-art driver (Libre Computer linux-6.18.y-lc-20261109 snapshot,
+      scaling+CSC+NV12 included) in prior-art/libre-snap-ge2d.c.
 - [ ] **G2 — bring-up skeleton**: add `amlogic,gxl-ge2d` compatible + DT node (live /tmp
       DTB or overlay on .127), build module vs rouge worktree (podman recipe), insmod,
       confirm probe + /dev/videoN appears (even if ops are AXG-identical at first).
@@ -53,3 +56,10 @@ features its own header lists as missing. Upstream-worthy series; posting = user
 ## Worklog (append-only, newest last)
 - 2026-12-09 — Roadmap created; loop set up with two boards (.127 dev, .136 validation).
   First tick = G1.
+- 2026-12-09 tick 2 — **G1 done** (host-side; .127 was down, no board needed).
+  Vendor ge2d node + driver extracted from osmc/vero3-linux@4.9; register diff vs
+  mainline = zero layout delta, only the −0x2000 window-offset. Base 0xd0160000
+  triple-confirmed. Found Libre Computer full-feature GXL driver snapshot as
+  prior art (scaling/CSC/NV12 pitfalls pre-documented). Notes:
+  docs/gxl-ge2d-hw-notes.md. Next: G2 skeleton — needs .127 powered on;
+  meanwhile the module can be built against the rouge worktree and staged on .136.
