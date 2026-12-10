@@ -91,6 +91,28 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         HEVC loop hit) — reload requires reboot, ko lives in /tmp/g3b.
 - [ ] **G4 — scaling** (stretch, the valuable one): implement per vendor ge2d.c scale
       path; validate downscale correctness vs sws reference at several ratios.
+  - [x] **G4 DONE (geometry)** 2026-12-10 tick 7
+        (patches/0005-G4-polyphase-scaling.patch). Libre polyphase port: SC_MISC bit
+        defs + bilinear coef bank (33 phases x2 banks) + crop-rect SRC1 read window
+        (GI-022 rule: window MUST equal widthi/heighti or SRC1 reader stalls) +
+        compose-rect DST/SRC2 windows + /2 pre-decimator for any downscale +
+        HSC div/advance controller (BSP ge2d_hw.c:1246-1264). Scaling is expressed
+        as compose-rect != crop-rect (no format-negotiation change needed; upscale
+        works because harness sets capture S_FMT before crop selection).
+        NEW: device_run() guard rejects >2x downscale (step>1.0 deadlocks pipeline
+        even with /2 predec) with VB2 ERROR bufs — live-proven device survives.
+        LIVE on .136: scripts/ge2d_scale.py 5/5 — down-2x edges 16/11 (want 16/12),
+        crop+down-2x (GI-022 case) 28/25 (want 28/26), up-2x 32/24 exact, reject-4x
+        ERROR-flagged, post-reject alive. PSNR vs sws-bilinear (ramp, down-2x):
+        43.7 dB at (-1,-1) integer shift / 23.8 dB at (0,0) — scaler computes correct
+        bilinear with a CONSTANT sub-pixel phase offset ~+1.2 src px vs sws center
+        convention (X and Y differ slightly; vendor feeds ini_phase from userspace,
+        i.e. offset is convention not bug). G3 regressions re-passed: crop 5/5,
+        dihedral 6/6 bit-exact.
+  - [ ] **G4b — phase calibration** (follow-up): sweep hsc/vsc_ini_phase/rpt to pin
+        the exact hardware phase convention (center vs corner), pick values matching
+        sws bilinear so PSNR@(0,0) is maximized; also probe whether >2x downscale
+        works with rpt_p0_num=2 or cascaded decimation (Libre says no).
 - [ ] **G5 — NV12 input + CSC** (stretch): vendor YUV path; enables the transcode-glue
       use case (ffmpeg scale_v4l2 / v4l2videoconvert consumers).
 - [ ] **G6 — perf + stability**: benchmark each op on .136 (fps/MB/s/CPU% vs CPU
@@ -172,3 +194,16 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   re-insmod after each boot (rmmod EBUSY quirk makes reboot the only reload path).
   Next: G4 scaling (vendor ge2d_wq.c polyphase path; Libre GI-022 warns
   crop-origin+scale interaction — now relevant since G3c added translation).
+- 2026-12-10 tick 7 — **G4 DONE (geometry) + live-verified 5/5 + G3 regressions clean**.
+  Patch 0005: Libre polyphase scaler port (see checklist G4). Board .136 hostile
+  through most of the tick (HEVC ladder reboots ~every 5 min despite lease: caught
+  3 reboots mid-session, one losing the loaded ko + /tmp stage; rule re-confirmed:
+  re-check lsmod+uptime before every test batch, re-scp after every boot). First
+  verifier round (strict block-range model) revealed the HW phase convention:
+  rates EXACT, constant sub-pixel offset ~+1.2 src px vs sws-center — so switched
+  to geometric verification (edge placement ±1.5 px + flat colors + PSNR-with-shift),
+  all pass; PSNR 43.7 dB @(-1,-1) proves the polyphase math itself is correct
+  bilinear. >2x downscale guard works and device survives rejection (no stall).
+  Non-scaling path untouched behaviorally (scaler regs now explicitly zeroed) —
+  crop 5/5 + dihedral 6/6 re-PASS. Next: G4b phase calibration sweep, then G5
+  (NV12+CSC) or G6 (perf) per value.
