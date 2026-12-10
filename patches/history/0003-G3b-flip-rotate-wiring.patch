@@ -5,7 +5,7 @@ Subject: [PATCH] media: meson-ge2d: fix flip/rotate wiring: hflip must set SRC1_
 ge2d_hw_start() mapped V4L2_CID_HFLIP to GE2D_SRC1_Y_REV and
 V4L2_CID_VFLIP to GE2D_SRC1_X_REV — the two source-scan reversal bits
 are transposed relative to their names. Empirically proven on GXL
-(S905W/GXLX2) hardware with a position-encoded 64x48 RGB32 image:
+(S905L2 (GXLX2)) hardware with a position-encoded 64x48 RGB32 image:
 HFLIP produced a vertical mirror and VFLIP a horizontal one. Because
 the ROTATE decomposition in ge2d_s_ctrl() was written against the
 (correct) field names, the composed effect was that ROTATE 90 yielded

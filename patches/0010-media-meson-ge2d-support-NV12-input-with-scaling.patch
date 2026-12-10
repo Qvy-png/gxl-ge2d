@@ -5,7 +5,7 @@ Subject: [PATCH 10/10] media: meson-ge2d: support NV12 input with scaling
 
 The NV12 guard rejected scaling because the interaction between the
 polyphase window model and the chroma lookahead was unproven. It is
-now proven on GXLX2 (S905W): the chroma formatter expands 4:2:0 to
+now proven on S905L2 (GXLX2): the chroma formatter expands 4:2:0 to
 4:4:4 upstream of the scaler, so the only missing piece was the
 formatter's phase-alignment extra bits (value 2 at the Y window
 start, value 3 at the X/Y window ends) which the non-scaling YUV

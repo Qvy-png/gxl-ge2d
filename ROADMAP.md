@@ -6,9 +6,9 @@ loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog
 Boards — FULL FLEET CONSOLIDATED ONTO GE2D (user order 2026-12-10 ~11:45; enc/hevc/hdmi loops PAUSED):
 - **aml-rouge-d @ root@192.168.1.136** — DEV board (PRIMARY). Its VDEC fault is irrelevant to GE2D — separate block.
 - ~~aml-rouge-b @ .80~~ REMOVED 2026-12-10 ~12:00: replacement box went completely dark (no ping/ssh/UART after provisioning + first-boot; user confirms dead). Old .127 eMMC-dead + replacement dead = rouge-b lineage retired; do not attempt recovery.
-- **aml-p295-test @ qvy@192.168.1.178** (sudo pw 'q' via echo q|sudo -S, deploy key ~/Code/gxl-venc/deploy_key) — BENCHMARK board (clean boot, reference kernel fleet box; WiFi-only).
+- **aml-rouge-p295 @ qvy@192.168.1.178** (sudo pw 'q' via echo q|sudo -S, deploy key ~/Code/gxl-venc/deploy_key) — BENCHMARK board (clean boot, reference kernel fleet box; WiFi-only).
 - **aml-rouge-c @ root@192.168.1.197** — DISPLAY-PATH validation: GE2D output -> HDMI scanout (labwc desktop runs here at 1080p95). CAUTION: boots only via UART manual recipe — NEVER reboot unsupervised.
-- **aml-q96x-rouge @ root@192.168.1.104** — validation only, STRICT SAFETY: production HA wall panel, NO serial tap, half-hang risk. Rules: test ko from /tmp ONLY (never install to modules dir, never touch extlinux), rmmod after every test, no reboots, ha-panel.service must be restartable back to the UI after any experiment. If unsure, skip .104 this tick.
+- **aml-rouge-291 @ root@192.168.1.104** — validation only, STRICT SAFETY: production HA wall panel, NO serial tap, half-hang risk. Rules: test ko from /tmp ONLY (never install to modules dir, never touch extlinux), rmmod after every test, no reboots, ha-panel.service must be restartable back to the UI after any experiment. If unsure, skip .104 this tick.
 Every board: 1200MHz SCP-safe, watchdog armed (except .104: no runtime wd change). Ticks may use MULTIPLE boards in parallel (e.g. dev on .136 + bench on .178 + display-path on .197 in one tick) — one bounded theme per tick, not one board.
 
 ## Goal ("done")

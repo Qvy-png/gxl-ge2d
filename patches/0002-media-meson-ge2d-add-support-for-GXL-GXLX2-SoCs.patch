@@ -3,7 +3,7 @@ From: Hermes <hermes@fatbird>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
 Subject: [PATCH 2/10] media: meson-ge2d: add support for GXL/GXLX2 SoCs
 
-The GE2D 2D engine on GX-family SoCs (GXL, GXLX2 e.g. S905W/S905L2)
+The GE2D 2D engine on GX-family SoCs (GXL, GXLX2 e.g. S905L2)
 uses a register block identical to AXG, but mapped 0x2000 lower
 inside its CBUS window: the engine registers sit at base+0x280
 instead of base+0x2280. Add an "amlogic,gxl-ge2d" compatible whose

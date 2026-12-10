@@ -26,7 +26,7 @@ than the programmed geometry without stalling (the GI-022 stall is the
 start=0/full-frame mismatch, not extent slack); origin-0 fractional
 downscale improved 25.4 -> 33.1 dB from this alone.
 
-Measured on GXLX2 (S905W) vs swscale-bilinear: down-1.33x crop(4,4)
+Measured on S905L2 (GXLX2) vs swscale-bilinear: down-1.33x crop(4,4)
 24.8 -> 37.3 dB, down-1.6x crop(4,4) 24.6 -> 37.0 dB, down-1.49x
 crop(6,6) 24.4 -> 31.6 dB (vertical at frame edge: extension guarded
 off), down-2x unchanged 37.7 dB, all G3/G4/G5 regressions bit-exact.

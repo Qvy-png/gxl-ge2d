@@ -14,7 +14,7 @@ on GX.
 
 Select MESON_CANVAS in Kconfig (meson-vdec precedent).
 
-RGB32 copy verified bit-exact on GXLX2 (S905W) hardware.
+RGB32 copy verified bit-exact on S905L2 (GXLX2) hardware.
 ---
  .../media/platform/amlogic/meson-ge2d/Kconfig |  1 +
  .../media/platform/amlogic/meson-ge2d/ge2d.c  | 96 +++++++++++++++++--

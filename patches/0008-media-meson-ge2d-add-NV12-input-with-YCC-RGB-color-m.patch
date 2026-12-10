@@ -16,7 +16,7 @@ can be copied (and cropped) into RGB32 destinations:
 - The matrix emits an 0x00RRGGBB word regardless of the fourcc color
   map, so RGB32-class destinations need the ARGB8888 map.
 
-Verified bit-exact (bad=0, worst off-by-2) on GXLX2 (S905W) hardware
+Verified bit-exact (bad=0, worst off-by-2) on S905L2 (GXLX2) hardware
 against a software reference modelling the measured hardware chroma
 interpolation (luma clamped to [16,235], center-sited chroma with
 quarter-pixel row blending). NV12 rotation/scale are rejected with

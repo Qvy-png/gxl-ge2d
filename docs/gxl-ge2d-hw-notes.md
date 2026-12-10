@@ -6,7 +6,7 @@ Established 2026-12-09 (tick 2). Sources: osmc/vero3-linux `4.9` vendor tree
 mainline v7.4-rc5 tree (`~/Code/rk3399-h1-enc/src/mainline`), live GXL boot log
 (Armbian forum, T95Z-Plus S905X).
 
-## 1. Hardware facts (GXL, applies to GXLX2/S905W — same die family)
+## 1. Hardware facts (GXL, applies to GXLX2/S905L2 — same die family)
 
 | Property | Value | Evidence |
 |---|---|---|

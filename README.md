@@ -1,8 +1,8 @@
 # gxl-ge2d — Amlogic GE2D 2D engine: GXL/GXLX2 support for mainline
 
 Port of `drivers/media/platform/amlogic/meson-ge2d/` to the GX family
-(GXL / GXLX2 — S905W, S905L2, e.g. the Q96X-rouge TV boxes). Proven on
-real hardware (aml-rouge-d, S905W @ 1200 MHz) with bit-exact pixel
+(GXL / GXLX2 — S905L2, e.g. the Q96X-rouge TV boxes). Proven on
+real hardware (aml-rouge-d, S905L2 @ 1200 MHz) with bit-exact pixel
 verification against software references.
 
 ## Status
