@@ -3,10 +3,13 @@
 Loop: `ge2d-work-loop`. Each tick: read this + skill `v4l2-vpu-benchmarking` (build
 loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog, commit.
 
-Boards (per 2026-12-09 night fleet roster — supersedes the single-board note):
-- **aml-rouge-b @ root@192.168.1.80** — DEV board (REPLACEMENT box, provisioned 2026-12-10 08:30: 7.2.15-Pf800, boost pre-disabled/SCP-safe 1200MHz, vdec fw, wd 60s). Old .127 RETIRED (eMMC big-read hardware failure).
-- **aml-rouge-d @ root@192.168.1.136** — VALIDATION board. **lease ENDED 08:30 — .136 back to HEVC duties.
-NEVER touch .104 (HEVC), .178 (encoder), .197 (HDMI box), or any other machine.
+Boards — FULL FLEET CONSOLIDATED ONTO GE2D (user order 2026-12-10 ~11:45; enc/hevc/hdmi loops PAUSED):
+- **aml-rouge-b @ root@192.168.1.80** — DEV board (primary). Replacement box, 7.2.15-Pf800, 1200MHz SCP-safe.
+- **aml-rouge-d @ root@192.168.1.136** — DEV board #2 (parallel workstream; its VDEC fault is irrelevant to GE2D — separate block).
+- **aml-p295-test @ qvy@192.168.1.178** (sudo pw 'q' via echo q|sudo -S, deploy key ~/Code/gxl-venc/deploy_key) — BENCHMARK board (clean boot, reference kernel fleet box; WiFi-only).
+- **aml-rouge-c @ root@192.168.1.197** — DISPLAY-PATH validation: GE2D output -> HDMI scanout (labwc desktop runs here at 1080p95). CAUTION: boots only via UART manual recipe — NEVER reboot unsupervised.
+- **aml-q96x-rouge @ root@192.168.1.104** — validation only, STRICT SAFETY: production HA wall panel, NO serial tap, half-hang risk. Rules: test ko from /tmp ONLY (never install to modules dir, never touch extlinux), rmmod after every test, no reboots, ha-panel.service must be restartable back to the UI after any experiment. If unsure, skip .104 this tick.
+Every board: 1200MHz SCP-safe, watchdog armed (except .104: no runtime wd change). Ticks may use MULTIPLE boards in parallel (e.g. dev on .80 + cross-check on .136 + bench on .178 in one tick) — one bounded theme per tick, not one board.
 
 ## Goal ("done")
 Mainline `drivers/media/platform/amlogic/meson-ge2d/` gains working GXL support:
