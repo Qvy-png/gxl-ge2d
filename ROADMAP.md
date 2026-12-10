@@ -4,8 +4,8 @@ Loop: `ge2d-work-loop`. Each tick: read this + skill `v4l2-vpu-benchmarking` (bu
 loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog, commit.
 
 Boards (per 2026-12-09 night fleet roster — supersedes the single-board note):
-- **aml-rouge-b @ root@192.168.1.127** — DEV board.
-- **aml-rouge-d @ root@192.168.1.136** — VALIDATION board. **LEASED AS PRIMARY DEV BOARD 2026-12-10 00:35→08:30 CET** (user order: HEVC machine freed for GE2D while .127 awaits SD recovery) — run ALL dev+validation steps on .136 in this window; HEVC loop is barred from it until 08:30.
+- **aml-rouge-b @ root@192.168.1.80** — DEV board (REPLACEMENT box, provisioned 2026-12-10 08:30: 7.2.15-Pf800, boost pre-disabled/SCP-safe 1200MHz, vdec fw, wd 60s). Old .127 RETIRED (eMMC big-read hardware failure).
+- **aml-rouge-d @ root@192.168.1.136** — VALIDATION board. **lease ENDED 08:30 — .136 back to HEVC duties.
 NEVER touch .104 (HEVC), .178 (encoder), .197 (HDMI box), or any other machine.
 
 ## Goal ("done")
