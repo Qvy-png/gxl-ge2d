@@ -194,6 +194,17 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         fatbird scratch ge2d-soak-tick12.log. GOTCHA: the DONE summary line
         pollutes naive boot_id uniq counts — filter `$2 ~ /^[0-9]/`.
         REMAINING for G6b: reboot-cycle S-matrix (rmmod EBUSY => reload=reboot).
+  - [x] **G6b S-matrix DONE 2026-12-10 tick 13**: 3 full boot→re-stage→insmod→smoke
+        cycles on .136 (scripts sm-matrix.sh on fatbird scratch ge2d-g5f/), three
+        distinct boot_ids (716f9efe/ade72c1a/d41b04c8), all PASS: ko md5 verified
+        after scp, insmod clean ("Registered meson-ge2d as /dev/video1"), 64x64
+        RGB32 copy bit-exact in the frame region. Final-boot op-set sanity:
+        copy/rot90/nv12/down2 @640x480 all rc=0, fps within soak averages
+        (623/271/681/624). VERDICT BUG FOUND: ge2d_smoke out.rgb is the FULL
+        padded capture buffer (65536 B for 64x64 req) — whole-file md5 vs in.rgb
+        always "fails"; compare only W*H*4 head region. Canonical g5f ko is now
+        the board copy (md5 5733cf81; old scratch copy 775d7795 was stale).
+        **G6 COMPLETE** (perf matrix + 30-min soak + S-matrix all PASS).
 - [ ] **G7 — code hygiene**: checkpatch-clean series, README, upstream-ready (do NOT post).
 
 ## Hard safety rules
@@ -352,3 +363,10 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   soak.log archived to fatbird scratch. .80 still dark at tick end — power-cycle
   still pending user. Next: G6b reboot-cycle S-matrix, then G7 hygiene (strip the
   4 nv12_* sysfs debug knobs from the ko — confirmed present in worktree ge2d.c).
+- 2026-12-10 tick 13 — **G6b S-matrix DONE → G6 COMPLETE**. 3 boot→insmod→smoke
+  cycles on .136 (controller now tracked: scripts/sm-matrix.sh), 3 distinct
+  boot_ids, all bit-exact PASS; fresh-boot op-set sanity clean at soak-average
+  fps. One verdict bug burned (padded capture buffer vs whole-file md5). Canonical
+  g5f ko re-adopted from the board (scratch copy was stale). .80 still dark
+  (power cycle pending user). Next: G7 hygiene — strip the 4 nv12_*/hphase/vphase
+  sysfs debug knobs, re-split the 0002-0007 series cleanly, checkpatch, README.
