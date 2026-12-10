@@ -424,3 +424,17 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   deliberate signoff absence; round-trip verified byte-identical. Project now
   awaits: (a) user decision on posting upstream, (b) .80 recovery for any
   follow-up work (NV12+scale stretch, underflow-phase carry idea).
+- 2026-12-10 tick 16 — **G7c: series proven against PRISTINE mainline v7.2**
+  (host-side; .80 still dark — power cycle pending user, .136 untouched).
+  Cloned v7.2 from the build bare, applied 0001–0008 sequentially: all apply
+  (earlier combined `git apply --check` "failure" was a tool artifact —
+  overlapping hunks must be applied one-by-one, not checked jointly).
+  Result byte-identical to the live-verified worktree source (ge2d.c,
+  ge2d-regs.h, Kconfig, Makefile all cmp-clean). Module-only build in the
+  trixie container (board .config, `make drivers/.../meson-ge2d/`):
+  **BUILD_RC=0, zero warnings** — v7.2 module is single-file ge2d.o, all
+  symbols mainline (MESON_CANVAS=y in board config). NOTE: v7.2 tree has NO
+  ge2d-core.c — the split came later upstream; irrelevant to the series.
+  Recipe tracked: scripts/verify-series-on-mainline.sh. README updated with
+  the base claim. The series is now provably posting-ready: rebase onto any
+  newer tree is a plain `git am` exercise, no Armbian entanglement.

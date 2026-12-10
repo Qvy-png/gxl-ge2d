@@ -22,6 +22,12 @@ except the `Signed-off-by:` lines, which the author must add with
 their own DCO identity at posting time: `git am -s patches/000*.patch`).
 Each commit is self-contained and compiles on its own.
 
+**Base: pristine mainline v7.2.** Verified 2026-12-10 (tick 16): the
+series applies sequentially onto an unpatched v7.2 checkout, the
+result is byte-identical to the live-verified source, and
+`make drivers/media/platform/amlogic/meson-ge2d/` builds with zero
+warnings/errors using only mainline symbols (no Armbian dependencies).
+
 | # | What |
 |---|------|
 | 0001 | dt-bindings: add `amlogic,gxl-ge2d` compatible |
