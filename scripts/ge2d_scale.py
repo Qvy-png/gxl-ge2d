@@ -61,9 +61,12 @@ def edge_y(data, x, y0, y1):
     return None
 
 def psnr_vs_sws():
-    """HW down-2x of the ramp vs fatbird-side swscale bilinear reference."""
-    # build reference on fatbird (host) from the same in.rgb
-    subprocess.run(["scp", "-q", f"{SCRATCH}/in.rgb", "/tmp/g4_host_in.rgb"], check=True)
+    """HW down-2x of the ramp vs fatbird-side swscale bilinear reference.
+    NOTE: reference input is ramp.rgb — by the time this runs, SCRATCH/in.rgb
+    is the edge image from the geometry cases (a stale in.rgb ref here once
+    reported a bogus 10.6 dB against the correct 37.7 dB)."""
+    # build reference on fatbird (host) from the same ramp
+    subprocess.run(["scp", "-q", f"{SCRATCH}/ramp.rgb", "/tmp/g4_host_in.rgb"], check=True)
     r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo",
                         "-s", "64x48", "-pix_fmt", "rgb32", "-i", "/tmp/g4_host_in.rgb",
                         "-vf", "scale=32:24:flags=bilinear", "-frames:v", "1",

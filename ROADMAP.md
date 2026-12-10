@@ -206,6 +206,20 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         the board copy (md5 5733cf81; old scratch copy 775d7795 was stale).
         **G6 COMPLETE** (perf matrix + 30-min soak + S-matrix all PASS).
 - [ ] **G7 — code hygiene**: checkpatch-clean series, README, upstream-ready (do NOT post).
+  - [x] **G7a DONE (debug knobs stripped)** 2026-12-10 tick 14
+        (worktree ge2d.c): removed the 4 `nv12_dst_map/src_fmt/expand/yphase`
+        module_params, baking in the measured winning values (expand bits always
+        set for YUV, ARGB8888 dst-map rule, hw_fmt direct, Y phase 0xc4). hphase/
+        vphase G4b knobs were already gone. Rebuilt knob-free ko (md5 81372fa9,
+        canonical copy scratch ge2d-g5f/ge2d-g7a.ko; /sys/module/ge2d/parameters/
+        empty on board = proof). LIVE .136 full regression ALL-PASS: dihedral 6/6,
+        crop 5/5, scale 5/5, nv12 ALL-PASS, smoke bit-exact — behaviorally
+        identical to g5f (knobs were default-off). VERIFIER BUG FOUND: scale.py
+        psnr_vs_sws() built the sws reference from the EDGE image while comparing
+        against the RAMP HW output → bogus 10.6 dB; fixed to use ramp.rgb, now
+        reports 37.7 dB = exactly the G4b recorded value. Board rebooted once
+        (my rmmod-EBUSY reload cycle, expected). REMAINING for G7: re-split
+        0002–0007 series vs final worktree source, checkpatch, README.
 
 ## Hard safety rules
 - LIVE-DEPLOY: untested ko/DTB to /tmp only; flash dir only after live pass (both boxes
@@ -370,3 +384,15 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   g5f ko re-adopted from the board (scratch copy was stale). .80 still dark
   (power cycle pending user). Next: G7 hygiene — strip the 4 nv12_*/hphase/vphase
   sysfs debug knobs, re-split the 0002-0007 series cleanly, checkpatch, README.
+- 2026-12-10 tick 14 — **G7a DONE: debug knobs stripped + full live regression ALL-PASS**.
+  .80 still dark (power cycle pending user); worked on .136. Removed the 4 nv12_*
+  module_params from worktree ge2d.c (winning values baked in), rebuilt knob-free ko
+  in the armbian-build trixie container (module-only loop re-confirmed: KBUILD_MODPOST_WARN=1,
+  LOCALVERSION=-edge-meson64, objcopy --remove-section=.BTF). rmmod EBUSY as expected
+  -> one controlled reboot, re-stage, insmod clean, /sys/module/ge2d/parameters/ empty.
+  Full suite PASS: smoke bit-exact, dihedral 6/6, crop 5/5, scale 5/5, nv12 ALL-PASS.
+  Caught a VERIFIER bug en route: scale.py psnr referenced the edge image against the
+  ramp HW output (bogus 10.6 dB); fixed -> 37.7 dB, matching G4b exactly, proving the
+  knob-free ko is behaviorally identical to g5f. Canonical ko md5 81372fa9.
+  Next: G7b — re-split 0002-0007 series against final worktree source, checkpatch
+  (via stdin, never -f), README; then series re-verify from the rebuilt patches.
