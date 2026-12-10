@@ -74,8 +74,9 @@ def psnr_vs_sws():
     ref = open("/tmp/g4_host_ref.rgb", "rb").read()
     hw = open(f"{SCRATCH}/g4_down-2x.rgb", "rb").read()
     n = min(len(ref), len(hw)) // 4
-    se = sum((hw[i*4+c] - ref[i*4+c])**2 for i in range(n) for c in range(3))
-    mse = se / (n * 3)
+    se = sum((hw[(i//32)*W*4 + (i%32)*4 + c] - ref[i*4+c])**2
+             for i in range(32*24) for c in range(3))
+    mse = se / (32 * 24 * 3)
     p = 99.0 if mse == 0 else 10 * math.log10(255 * 255 / mse)
     print(f"psnr: down-2x vs sws-bilinear = {p:.1f} dB (mse {mse:.1f})")
     return p

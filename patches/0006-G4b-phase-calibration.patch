@@ -1,0 +1,25 @@
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+index 6e3f967..70e35b7 100644
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+@@ -417,6 +417,20 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 			hsc_ini_phase = 0x800000 + 0x5000000 / rate_w;
+ 		}
+ 
++		/*
++		 * Start-phase calibration (measured on GXL against
++		 * swscale-bilinear): the vendor formula samples half a
++		 * step late, so pull the initial phase back by
++		 * phase_step/2. The 24-bit phase field is fractional
++		 * modulo one input pixel - if the base phase is smaller
++		 * than the correction, subtracting would wrap the phase
++		 * forward instead; leave the base value alone there.
++		 */
++		if (hsc_ini_phase >= (hsc_phase_step >> 1))
++			hsc_ini_phase -= hsc_phase_step >> 1;
++		if (vsc_ini_phase >= (vsc_phase_step >> 1))
++			vsc_ini_phase -= vsc_phase_step >> 1;
++
+ 		ge2d_load_scale_coef(ge2d, filt_coef_bilinear);
+ 
+ 		regmap_write(ge2d->map, GE2D_SC_MISC_CTRL,

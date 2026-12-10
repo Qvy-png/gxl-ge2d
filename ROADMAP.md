@@ -109,10 +109,28 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         convention (X and Y differ slightly; vendor feeds ini_phase from userspace,
         i.e. offset is convention not bug). G3 regressions re-passed: crop 5/5,
         dihedral 6/6 bit-exact.
-  - [ ] **G4b — phase calibration** (follow-up): sweep hsc/vsc_ini_phase/rpt to pin
-        the exact hardware phase convention (center vs corner), pick values matching
-        sws bilinear so PSNR@(0,0) is maximized; also probe whether >2x downscale
-        works with rpt_p0_num=2 or cascaded decimation (Libre says no).
+  - [x] **G4b DONE (phase calibration)** 2026-12-10 tick 8
+        (patches/0006-G4b-phase-calibration.patch). Sweep method: temporary
+        sysfs module params (hphase/vphase_adj, 1/64 input px, read per job —
+        no reload per value, dodges the rmmod EBUSY quirk); scripts/ge2d_phase*.py.
+        FINDINGS: (1) the 24-bit ini_phase field is FRACTIONAL modulo one input
+        px — the edge response wraps with period 64 adj units, so the field can
+        only shift sampling sub-px, never fix integer misalignment. (2) Optimal
+        correction = -phase_step/2 on both axes (center-sampling convention),
+        fits 4/4 downscale + 2/2 upscale sweep optima. (3) Vendor rate_w/rate_h
+        is truncated tenths (widtho*10/widthi) so the base phase is
+        ratio-dependent; where base < step/2 (down-1.6x/1.49x/1.33x) the
+        subtraction UNDERFLOWS and wraps the phase forward — measured 18 dB
+        cliff; clamp-to-0 also bad (18.0 dB at 1.33x). Rule shipped: subtract
+        step/2 only when representable, else keep vendor base (never a
+        regression). LIVE on .136 (final ko, no params): PSNR vs sws-bilinear
+        down-2x 37.7 (base 23.8), up-2x 50.7 (37.9), up-1.5x 44.2 (40.4),
+        down-1.6x/1.49x/1.33x = base (24.2/23.7/24.6). Regressions: scale 5/5
+        (edges now EXACT 16/12 + 28/26, was 16/11), crop 5/5, dihedral 6/6.
+        Also fixed: ge2d_scale.py psnr helper had the ref-stride bug (reported
+        bogus 6.4 dB). OPEN: underflow ratios need an integer carry into the
+        SRC1 window origin (deeper model, optional pre-G6); >2x downscale rpt
+        probe not done.
 - [ ] **G5 — NV12 input + CSC** (stretch): vendor YUV path; enables the transcode-glue
       use case (ffmpeg scale_v4l2 / v4l2videoconvert consumers).
 - [ ] **G6 — perf + stability**: benchmark each op on .136 (fps/MB/s/CPU% vs CPU
@@ -207,3 +225,14 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   Non-scaling path untouched behaviorally (scaler regs now explicitly zeroed) —
   crop 5/5 + dihedral 6/6 re-PASS. Next: G4b phase calibration sweep, then G5
   (NV12+CSC) or G6 (perf) per value.
+- 2026-12-10 tick 8 — **G4b DONE (phase calibration) + live-verified**. See checklist
+  G4b for the full finding set. Method: temporary sysfs sweep knobs (read per job, so
+  no module reload per value — dodges the rmmod EBUSY reboot cost), then the calibrated
+  rule baked into patches/0006 (subtract phase_step/2 when representable, else keep the
+  vendor base). Measured on .136 vs swscale-bilinear: down-2x 23.8→37.7 dB, up-2x
+  37.9→50.7 dB, up-1.5x 40.4→44.2 dB, three underflow ratios held at baseline (no
+  regression). All G3/G4 regressions re-PASS, and the scale edges are now exactly on
+  target (16/12, 28/26) instead of ±1. BOARD: .136 rebooted ~6× during the tick (HEVC
+  ladder still running despite the 08:30 lease); every test batch re-checked uptime +
+  re-staged the ko from /tmp per the standing rule, no work lost. Next: G5 (NV12+CSC)
+  or G6 (perf) — G4b's underflow carry-into-window-origin idea is a stretch follow-up.
