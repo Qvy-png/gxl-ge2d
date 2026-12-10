@@ -1,0 +1,83 @@
+# gxl-ge2d — Amlogic GE2D 2D engine: GXL/GXLX2 support for mainline
+
+Port of `drivers/media/platform/amlogic/meson-ge2d/` to the GX family
+(GXL / GXLX2 — S905W, S905L2, e.g. the Q96X-rouge TV boxes). Proven on
+real hardware (aml-rouge-d, S905W @ 1200 MHz) with bit-exact pixel
+verification against software references.
+
+## Status
+
+**Complete and live-verified.** The engine does RGB32 copy, flip,
+rotate 90/180/270, crop/compose, polyphase bilinear scaling and NV12
+input with BT.601/709 YCC→RGB color-space conversion. 30-minute
+all-op soak: 7865 iterations, zero failures, zero unexpected reboots;
+3/3 boot→insmod→smoke cycles clean. Perf (720p RGB32, 300 frames):
+copy 227 fps / 1.68 GB/s (~55 % of single-core memcpy), rot90 the only
+slow op (62 fps, strided transpose).
+
+## The series (`patches/`)
+
+`0001`–`0008` form an upstream-ready git series (checkpatch-clean
+except the `Signed-off-by:` lines, which the author must add with
+their own DCO identity at posting time: `git am -s patches/000*.patch`).
+Each commit is self-contained and compiles on its own.
+
+| # | What |
+|---|------|
+| 0001 | dt-bindings: add `amlogic,gxl-ge2d` compatible |
+| 0002 | skeleton: GXL binds with `reg_offset = -0x2000` (register block identical to AXG, mapped lower in the CBUS window) |
+| 0003 | canvas-based addressing (GXL has no direct BADDR regs; LUT granularity 8 bytes) |
+| 0004 | **bug fix, affects AXG too**: flip bits transposed in CMD_CTRL (hflip↔X_REV) |
+| 0005 | **bug fix, affects AXG too**: crop translation (GE2D is screen-space: reads SRC1 at dst coords), capture-size-follows-crop, late-ROTATE stride recompute |
+| 0006 | polyphase bilinear scaling (33-phase coef bank, GI-022 read-window rule, >2× downscale rejected with ERROR bufs — step>1.0 deadlocks the pipeline) |
+| 0007 | scaler phase calibration (−step/2 center sampling when representable; underflow would wrap the phase — measured 18 dB cliff) |
+| 0008 | NV12 input + YCC→RGB matrix (BT.601/709, vendor S2.10 coefs; matrix emits 0x00RRGGBB so RGB32 dst needs the ARGB8888 map) |
+
+`fleet-board-dts.patch` — fleet-local (NOT upstream): the `ge2d@160000`
+node for the Q96X-rouge board DTS (reg 0x160000/0x10000, GIC_SPI 150
+edge, CLKID_VAPB+CLKID_G2D, RESET_GE2D, PWRC_GXBB_VPU_ID, canvas
+phandle). Already applied to the rouge Armbian tree's archive DTS.
+
+`patches/history/` — the per-tick development snapshots (superseded).
+
+## Hardware ground truth
+
+`docs/gxl-ge2d-hw-notes.md` — vendor DTB + osmc/vero3-linux 4.9 GPL
+driver forensics: base 0xd0160000, IRQ 150, clocks/reset/power-domain,
+canvas-only addressing, register map identical to AXG minus 0x2000.
+`prior-art/` — Libre Computer full-feature GXL driver snapshot
+(scaling/CSC/NV12 pitfalls pre-documented).
+
+## Verification tooling (`scripts/`)
+
+Cross-compiled static C harnesses + Python verifiers (run on the
+board; build recipe in the `v4l2-vpu-benchmarking` skill):
+
+- `ge2d_smoke.c` — RGB32 copy bit-exactness (v4l2-ctl cannot control
+  the OUTPUT queue format on m2m nodes — do not fight it)
+- `ge2d_dihedral.py` — 6 dihedral elements vs software reference
+- `ge2d_crop.py` — crop/compose/late-ROTATE matrix
+- `ge2d_scale.py` — scale geometry + PSNR vs swscale-bilinear
+- `ge2d_nv12.py` — NV12 copy/crop vs the measured chroma model
+- `ge2d_bench.c` / `ge2d_soak.sh` / `sm-matrix.sh` — perf matrix,
+  30-min soak, boot-cycle reload matrix
+
+## Kernel build loop (module-only, rouge 7.2 worktree)
+
+podman `debian:trixie` + `gcc-aarch64-linux-gnu` + `dwarves`;
+`make -C /k M=... ARCH=arm64 modules` needs `KBUILD_MODPOST_WARN=1`
+(clobbered Module.symvers), `LOCALVERSION=-edge-meson64` (vermagic),
+and `objcopy --remove-section=.BTF` (stale host BTF). Deploy ko to
+`/tmp` only until it passes a live test (LIVE-DEPLOY rule); `/tmp` is
+tmpfs — re-scp after every reboot; `rmmod` hits the EBUSY quirk, so a
+reload costs a reboot.
+
+## Known limits / follow-ups
+
+- NV12 + rotation/scale rejected by design (chroma formatter × rotate
+  interaction unproven).
+- >2× downscale rejected (hardware pipeline deadlock, see 0006).
+- Underflow phase ratios (1.33–1.6× down) keep the vendor base phase;
+  an integer carry into the SRC1 window origin is the open idea.
+- rot90/270 is strided-slow (62 fps @720p).
+- Tail-loss/EOS quirks were never seen on GE2D (unlike meson-vdec).

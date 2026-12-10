@@ -1,0 +1,52 @@
+From 97581f0531c90e3734ba70f177dfa42928064c64 Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@fatbird>
+Date: Thu, 10 Dec 2026 11:03:05 +0100
+Subject: [PATCH 7/8] media: meson-ge2d: center the scaler sampling phase
+
+The 24-bit ini_phase field is fractional modulo one input pixel, and
+the vendor rate_w/rate_h are truncated tenths (widtho*10/widthi), so
+the base phase is ratio-dependent and samples consistently ~+1.2
+source px off the swscale center convention. A sweep of the phase
+field (1/64 input px steps, read per job) shows the optimal
+correction is -phase_step/2 on both axes.
+
+Subtract step/2 only when representable: where the base is smaller
+than step/2 (downscale ratios 1.33x-1.6x) the subtraction underflows
+and wraps the phase forward - a measured 18 dB cliff - so those
+ratios keep the vendor base (never a regression).
+
+Measured PSNR vs swscale-bilinear on GXLX2 hardware: down-2x
+23.8 -> 37.7 dB, up-2x 37.9 -> 50.7 dB, up-1.5x 40.4 -> 44.2 dB;
+downscale edge placement becomes exactly on target.
+---
+ drivers/media/platform/amlogic/meson-ge2d/ge2d.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+index 6e3f967..70e35b7 100644
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+@@ -417,6 +417,20 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 			hsc_ini_phase = 0x800000 + 0x5000000 / rate_w;
+ 		}
+ 
++		/*
++		 * Start-phase calibration (measured on GXL against
++		 * swscale-bilinear): the vendor formula samples half a
++		 * step late, so pull the initial phase back by
++		 * phase_step/2. The 24-bit phase field is fractional
++		 * modulo one input pixel - if the base phase is smaller
++		 * than the correction, subtracting would wrap the phase
++		 * forward instead; leave the base value alone there.
++		 */
++		if (hsc_ini_phase >= (hsc_phase_step >> 1))
++			hsc_ini_phase -= hsc_phase_step >> 1;
++		if (vsc_ini_phase >= (vsc_phase_step >> 1))
++			vsc_ini_phase -= vsc_phase_step >> 1;
++
+ 		ge2d_load_scale_coef(ge2d, filt_coef_bilinear);
+ 
+ 		regmap_write(ge2d->map, GE2D_SC_MISC_CTRL,
+-- 
+2.56.1
+

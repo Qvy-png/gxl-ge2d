@@ -1,0 +1,511 @@
+From 8928f813841038c97619f720d0aae7dbc14b5412 Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@fatbird>
+Date: Thu, 10 Dec 2026 11:03:05 +0100
+Subject: [PATCH 8/8] media: meson-ge2d: add NV12 input with YCC->RGB color
+ matrix
+
+Program the GX GE2D chroma formatter and color matrix so NV12 sources
+can be copied (and cropped) into RGB32 destinations:
+
+- NV12 input fourcc (24-bit hw_fmt, COLOR_MAP_NV12) with a chroma
+  canvas pair (src1_canvas_uv at Y + bytesperline*height).
+- BT.601/BT.709 YCC->RGB matrix using the vendor S2.10 coefficients,
+  luma/chroma pre-offsets (-16/-128/-128) and SAT_IN enabled.
+- Chroma formatter: HFMT/VFMT up-sampling with vendor phases
+  (X=0x08, Y=0xc4); SRC1+SRC2 COLOR_EXPAND for YUV jobs.
+- The matrix emits an 0x00RRGGBB word regardless of the fourcc color
+  map, so RGB32-class destinations need the ARGB8888 map.
+
+Verified bit-exact (bad=0, worst off-by-2) on GXLX2 (S905W) hardware
+against a software reference modelling the measured hardware chroma
+interpolation (luma clamped to [16,235], center-sited chroma with
+quarter-pixel row blending). NV12 rotation/scale are rejected with
+ERROR-flagged buffers until the formatter/rotate interaction is
+proven.
+---
+ .../platform/amlogic/meson-ge2d/ge2d-regs.h   |  21 +-
+ .../media/platform/amlogic/meson-ge2d/ge2d.c  | 254 ++++++++++++++++--
+ 2 files changed, 254 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d-regs.h b/drivers/media/platform/amlogic/meson-ge2d/ge2d-regs.h
+index 82eace7..b121cf1 100644
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d-regs.h
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d-regs.h
+@@ -25,6 +25,9 @@
+ #define GE2D_SRC2_FILL_MODE		BIT(14)
+ #define GE2D_SRC2_PIC_STRUCT		GENMASK(13, 12)
+ #define GE2D_SRC2_X_YC_RATIO		BIT(11)
++#define GE2D_SRC1_X_YC_RATIO		BIT(11)
++#define GE2D_SRC1_Y_YC_RATIO		BIT(10)
++#define GE2D_SRC1_SEP_EN		BIT(0)	/* separate chroma canvas */
+ #define GE2D_SRC1_8B_MODE_SEL		GENMASK(6, 5)
+ #define GE2D_SRC1_FILL_MODE		BIT(4)
+ #define GE2D_SRC1_LUT_EN		BIT(3)
+@@ -118,6 +121,10 @@
+ #define GE2D_COLOR_MAP_BGRA8888		3
+ #define GE2D_COLOR_MAP_VUYA8888		3
+ 
++/* semi-planar YUV (format field must be 24-bit for the source) */
++#define GE2D_COLOR_MAP_NV21		14
++#define GE2D_COLOR_MAP_NV12		15
++
+ #define GE2D_CMD_CTRL GE2D_REG(0x03)
+ 
+ #define GE2D_SRC2_FILL_COLOR_EN		BIT(9)
+@@ -178,7 +185,8 @@
+ #define GE2D_SRC1_CLIPY_START_END GE2D_REG(0x08)
+ #define GE2D_SRC1_CANVAS GE2D_REG(0x09)
+ 
+-#define GE2D_SRC1_CANVAS_ADDR	GENMASK(31, 24)
++#define GE2D_SRC1_CANVAS_ADDR		GENMASK(31, 24)
++#define GE2D_SRC1_CANVAS_ADDR2		GENMASK(23, 16)	/* chroma canvas */
+ 
+ #define GE2D_SRC1_X_START_END GE2D_REG(0x0a)
+ #define GE2D_SRC1_Y_START_END GE2D_REG(0x0b)
+@@ -189,6 +197,13 @@
+ 
+ #define GE2D_SRC1_LUT_DAT GE2D_REG(0x0d)
+ #define GE2D_SRC1_FMT_CTRL GE2D_REG(0x0e)
++
++#define GE2D_SRC1_HFMT_EN		BIT(18)	/* chroma up-sampling */
++#define GE2D_SRC1_CVFMT_RPT_PIX		BIT(17)	/* chroma repeat, 1:1 vsize */
++#define GE2D_SRC1_VFMT_EN		BIT(16)
++#define GE2D_SRC1_CHFMT_RPT_PIX		BIT(19)	/* chroma repeat, 1:1 hsize */
++#define GE2D_SRC1_X_CHR_PHASE		GENMASK(15, 8)
++#define GE2D_SRC1_Y_CHR_PHASE		GENMASK(7, 0)
+ #define GE2D_SRC2_DEF_COLOR GE2D_REG(0x0f)
+ #define GE2D_SRC2_CLIPX_START_END GE2D_REG(0x10)
+ #define GE2D_SRC2_CLIPY_START_END GE2D_REG(0x11)
+@@ -240,6 +255,10 @@
+ #define GE2D_MATRIX_COEF11_12 GE2D_REG(0x28)
+ #define GE2D_MATRIX_COEF20_21 GE2D_REG(0x29)
+ #define GE2D_MATRIX_COEF22_CTRL GE2D_REG(0x2a)
++
++#define GE2D_MATRIX_SAT_IN_EN		BIT(7)	/* saturate input before matrix */
++#define GE2D_MATRIX_EN			BIT(0)
++
+ #define GE2D_MATRIX_OFFSET GE2D_REG(0x2b)
+ #define GE2D_ALU_OP_CTRL GE2D_REG(0x2c)
+ 
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+index 70e35b7..030da46 100644
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+@@ -39,17 +39,15 @@
+ 
+ /*
+  * Missing features:
+- * - Scaling
+  * - Simple 1/2 vertical scaling
+- * - YUV input support
+  * - Source global alpha
+- * - Colorspace conversion
+  */
+ 
+ struct ge2d_fmt {
+ 	u32 fourcc;
+ 	bool alpha;
+ 	bool le;
++	bool yuv;	/* semi-planar YUV input (canvas-paired planes) */
+ 	unsigned int depth;
+ 	unsigned int hw_fmt;
+ 	unsigned int hw_map;
+@@ -84,6 +82,7 @@ struct ge2d_ctx {
+ 
+ 	/* Canvas IDs (GXL); unused when the SoC has direct BADDR regs */
+ 	u8 src1_canvas, src2_canvas, dst1_canvas;
++	u8 src1_canvas_uv;	/* chroma plane canvas (NV12 input) */
+ 	bool canvases_allocated;
+ };
+ 
+@@ -118,7 +117,6 @@ struct meson_ge2d {
+ 	.hw_map = GE2D_COLOR_MAP_ ## _map,		\
+ }
+ 
+-/* TOFIX Handle the YUV input formats */
+ static const struct ge2d_fmt formats[] = {
+ 	/*  FOURCC Alpha  HW FMT  HW MAP */
+ 	FMT(V4L2_PIX_FMT_XRGB32, false, 32, BGRA8888),
+@@ -142,6 +140,22 @@ static const struct ge2d_fmt formats[] = {
+ 	FMT(V4L2_PIX_FMT_RGBA444, true, 16, RGBA4444),
+ 	FMT(V4L2_PIX_FMT_XRGB444, false, 16, ARGB4444),
+ 	FMT(V4L2_PIX_FMT_ARGB444, true, 16, ARGB4444),
++
++	/*
++	 * Semi-planar 4:2:0 YUV input (single-plane contiguous layout:
++	 * Y plane followed by interleaved CbCr at bytesperline*height).
++	 * The hardware reads the two planes through a pair of canvas
++	 * entries, so this path requires a canvas provider (GXL); the
++	 * AXG direct-BADDR registers have no chroma slot.
++	 * Input only: the DST path has no YUV writer here yet.
++	 */
++	{
++		.fourcc = V4L2_PIX_FMT_NV12,
++		.yuv = true,
++		.depth = 8,		/* luma sample width */
++		.hw_fmt = GE2D_FORMAT_24BIT,
++		.hw_map = GE2D_COLOR_MAP_NV12,
++	},
+ };
+ 
+ #define NUM_FORMATS ARRAY_SIZE(formats)
+@@ -209,6 +223,54 @@ static void ge2d_load_scale_coef(struct meson_ge2d *ge2d, const u32 *coef)
+ 		regmap_write(ge2d->map, GE2D_SCALE_COEF, coef[i]);
+ }
+ 
++/*
++ * YCbCr -> RGB conversion matrices, 13-bit signed S2.10 fixed point
++ * (values >= 0x1000 are negative two's complement). Row order
++ * {R,G,B} formulas, packed row-major into COEF00..22. On GXLX2 the
++ * matrix result lands in word bytes {1,2,3} (byte0 stays 0) — the DST
++ * map sweep (ge2d_map_sweep.py) determines the routing fix.
++ * Pre-offsets subtract the input bias per input channel:
++ * Y-16 in [28:20], Cb-128 in [19:10], Cr-128 in [9:0] (BSP
++ * ge2d_hw.c:938-946 BT.601, vdin_ctl.c:404-408 BT.709).
++ */
++static const u16 csc_bt601_yuv2rgb[9] = {
++	0x04a8, 0x0000, 0x0662,
++	0x04a8, 0x1e6f, 0x1cbf,
++	0x04a8, 0x0811, 0x0000,
++};
++
++static const u16 csc_bt709_yuv2rgb[9] = {
++	0x04a8, 0x0000, 0x072c,
++	0x04a8, 0x1f26, 0x1ddd,
++	0x04a8, 0x0876, 0x0000,
++};
++
++static void ge2d_set_csc_yuv2rgb(struct meson_ge2d *ge2d, bool bt709)
++{
++	const u16 *coef = bt709 ? csc_bt709_yuv2rgb : csc_bt601_yuv2rgb;
++
++	regmap_write(ge2d->map, GE2D_MATRIX_PRE_OFFSET,
++		     (0x1f0 << 20) | (0x180 << 10) | 0x180);
++	regmap_write(ge2d->map, GE2D_MATRIX_COEF00_01,
++		     (coef[0] << 16) | coef[1]);
++	regmap_write(ge2d->map, GE2D_MATRIX_COEF02_10,
++		     (coef[2] << 16) | coef[3]);
++	regmap_write(ge2d->map, GE2D_MATRIX_COEF11_12,
++		     (coef[4] << 16) | coef[5]);
++	regmap_write(ge2d->map, GE2D_MATRIX_COEF20_21,
++		     (coef[6] << 16) | coef[7]);
++	regmap_write(ge2d->map, GE2D_MATRIX_COEF22_CTRL,
++		     (coef[8] << 16) | GE2D_MATRIX_SAT_IN_EN |
++		     GE2D_MATRIX_EN);
++	regmap_write(ge2d->map, GE2D_MATRIX_OFFSET, 0);
++}
++
++static bool ge2d_scaling_ctx(const struct ge2d_ctx *ctx)
++{
++	return ctx->in.crop.width != ctx->out.crop.width ||
++	       ctx->in.crop.height != ctx->out.crop.height;
++}
++
+ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ {
+ 	struct ge2d_ctx *ctx = ge2d->curr;
+@@ -220,6 +282,7 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 	u32 widtho = ctx->xy_swap ? ctx->out.crop.height : ctx->out.crop.width;
+ 	u32 heighto = ctx->xy_swap ? ctx->out.crop.width : ctx->out.crop.height;
+ 	bool scaling = widthi != widtho || heighti != heighto;
++	bool src_yuv = ctx->in.fmt->yuv;
+ 	u32 reg;
+ 
+ 	/* Reset */
+@@ -251,7 +314,7 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 	 * origin instead and the base must stay at the frame start for
+ 	 * the scaler's phase mapping to agree with it.
+ 	 */
+-	if (!ctx->xy_swap && !scaling) {
++	if (!ctx->xy_swap && !scaling && !src_yuv) {
+ 		src_dma += ((long)ctx->in.crop.top - ctx->out.crop.top) *
+ 			   ctx->in.pix_fmt.bytesperline +
+ 			   (long)(ctx->in.crop.left - ctx->out.crop.left) *
+@@ -272,6 +335,15 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 				    ctx->in.pix_fmt.height,
+ 				    MESON_CANVAS_WRAP_NONE,
+ 				    MESON_CANVAS_BLKMODE_LINEAR, 0);
++		if (src_yuv)
++			meson_canvas_config(ge2d->canvas, ctx->src1_canvas_uv,
++					    lower_32_bits(src_dma) +
++					    ctx->in.pix_fmt.bytesperline *
++					    ctx->in.pix_fmt.height,
++					    ctx->in.pix_fmt.bytesperline,
++					    ctx->in.pix_fmt.height / 2,
++					    MESON_CANVAS_WRAP_NONE,
++					    MESON_CANVAS_BLKMODE_LINEAR, 0);
+ 		meson_canvas_config(ge2d->canvas, ctx->src2_canvas,
+ 				    lower_32_bits(dst_dma),
+ 				    ctx->out.pix_fmt.bytesperline,
+@@ -286,7 +358,9 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 				    MESON_CANVAS_BLKMODE_LINEAR, 0);
+ 
+ 		regmap_write(ge2d->map, GE2D_SRC1_CANVAS,
+-			     FIELD_PREP(GE2D_SRC1_CANVAS_ADDR, ctx->src1_canvas));
++			     FIELD_PREP(GE2D_SRC1_CANVAS_ADDR, ctx->src1_canvas) |
++			     (src_yuv ? FIELD_PREP(GE2D_SRC1_CANVAS_ADDR2,
++						  ctx->src1_canvas_uv) : 0));
+ 		regmap_write(ge2d->map, GE2D_SRC2_DST_CANVAS,
+ 			     FIELD_PREP(GE2D_SRC2_CANVAS_ADDR, ctx->src2_canvas) |
+ 			     FIELD_PREP(GE2D_DST1_CANVAS_ADDR, ctx->dst1_canvas));
+@@ -296,25 +370,78 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 		regmap_write(ge2d->map, GE2D_DST1_BADDR_CTRL, (dst_dma + 7) >> 3);
+ 	}
+ 
+-	regmap_write(ge2d->map, GE2D_GEN_CTRL0, 0);
++	regmap_write(ge2d->map, GE2D_GEN_CTRL0,
++		     src_yuv ? GE2D_SRC1_SEP_EN | GE2D_SRC1_X_YC_RATIO |
++			       GE2D_SRC1_Y_YC_RATIO : 0);
+ 	regmap_write(ge2d->map, GE2D_GEN_CTRL1,
+ 		     FIELD_PREP(GE2D_INTERRUPT_CTRL, 2) |
+ 		     FIELD_PREP(GE2D_SRC2_BURST_SIZE_CTRL, 3) |
+ 		     FIELD_PREP(GE2D_SRC1_BURST_SIZE_CTRL, 0x3f));
+ 
++	/*
++	 * SRC1_COLOR_EXPAND_MODE (per Libre prior art, always set there):
++	 * aligns a narrower source pixel into the 32-bit pipeline; with a
++	 * 24-bit NV12 source and the bit clear the CSC matrix result
++	 * lands one byte lane high in the BGRA word (measured on GXLX2:
++	 * B byte always 0, {R,G,B} appeared in {A,R,G}).
++	 */
+ 	regmap_write(ge2d->map, GE2D_GEN_CTRL2,
++		     /* SRC1 endian: sweep showed LITTLE correct on GXLX2
++		      * despite the vendor ge2dgen word carrying BIG.
++		      */
+ 		     GE2D_SRC1_LITTLE_ENDIAN |
+ 		     GE2D_SRC2_LITTLE_ENDIAN |
+ 		     GE2D_DST_LITTLE_ENDIAN |
+-		     FIELD_PREP(GE2D_DST1_COLOR_MAP, ctx->out.fmt->hw_map) |
++		     (src_yuv ? GE2D_SRC1_COLOR_EXPAND_MODE : 0) |
++		     (src_yuv ? GE2D_SRC2_COLOR_EXPAND_MODE : 0) |
++		     /* The CSC matrix emits its result as 0x00RRGGBB
++		      * (XRGB word), unlike the pass-through path which
++		      * stores the client word verbatim; for the RGB32
++		      * (BGRA byte-order) capture formats that requires
++		      * the ARGB8888 map (measured GXLX2: with the
++		      * fourcc's own map every channel lands one byte
++		      * lane high). Other dst fourccs + matrix are
++		      * untested and keep their plain map.
++		      */
++		     FIELD_PREP(GE2D_DST1_COLOR_MAP,
++				(src_yuv && ctx->out.fmt->hw_map ==
++				 GE2D_COLOR_MAP_BGRA8888) ?
++					GE2D_COLOR_MAP_ARGB8888 :
++					ctx->out.fmt->hw_map) |
+ 		     FIELD_PREP(GE2D_DST1_FORMAT, ctx->out.fmt->hw_fmt) |
+-		     FIELD_PREP(GE2D_SRC2_COLOR_MAP, ctx->out.fmt->hw_map) |
++		     FIELD_PREP(GE2D_SRC2_COLOR_MAP,
++				(src_yuv && ctx->out.fmt->hw_map ==
++				 GE2D_COLOR_MAP_BGRA8888) ?
++					GE2D_COLOR_MAP_ARGB8888 :
++					ctx->out.fmt->hw_map) |
+ 		     FIELD_PREP(GE2D_SRC2_FORMAT, ctx->out.fmt->hw_fmt) |
+ 		     FIELD_PREP(GE2D_SRC1_COLOR_MAP, ctx->in.fmt->hw_map) |
+ 		     FIELD_PREP(GE2D_SRC1_FORMAT, ctx->in.fmt->hw_fmt));
+ 	regmap_write(ge2d->map, GE2D_GEN_CTRL3,
+ 		     GE2D_DST1_ENABLE);
+ 
++	/*
++	 * Chroma formatter: up-samples the 4:2:0 CbCr plane in line with
++	 * the luma. X phase 0x08 puts 4:2:2 chroma co-sited, Y phase 0xc4
++	 * sites 4:2:0 chroma between its two luma rows (measured on the
++	 * BSP convention, ge2d_hw.c:1157-1205). Must be explicitly zeroed
++	 * for RGB sources: the register is global across jobs.
++	 */
++	regmap_write(ge2d->map, GE2D_SRC1_FMT_CTRL,
++		     src_yuv ? GE2D_SRC1_HFMT_EN |
++			       FIELD_PREP(GE2D_SRC1_X_CHR_PHASE, 0x08) |
++			       GE2D_SRC1_VFMT_EN |
++			       FIELD_PREP(GE2D_SRC1_Y_CHR_PHASE, 0xc4)
++			     : 0);
++
++	/* CSC matrix: YUV input to RGB output only (likewise global). */
++	if (src_yuv)
++		ge2d_set_csc_yuv2rgb(ge2d,
++				     ctx->in.pix_fmt.colorspace == V4L2_COLORSPACE_REC709 ||
++				     ctx->in.pix_fmt.ycbcr_enc == V4L2_YCBCR_ENC_709);
++	else
++		regmap_write(ge2d->map, GE2D_MATRIX_COEF22_CTRL, 0);
++
+ 	regmap_write(ge2d->map, GE2D_SRC1_CLIPY_START_END,
+ 		     FIELD_PREP(GE2D_START, src1_clip->top) |
+ 		     FIELD_PREP(GE2D_END, src1_clip->top + src1_clip->height - 1));
+@@ -363,6 +490,49 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 		regmap_write(ge2d->map, GE2D_DST_X_START_END,
+ 			     FIELD_PREP(GE2D_START, ctx->out.crop.left) |
+ 			     FIELD_PREP(GE2D_END, ctx->out.crop.left + ctx->out.crop.width - 1));
++	} else if (src_yuv) {
++		/*
++		 * Semi-planar reader recipe (vendor ge2d_set_cmd,
++		 * ge2d_hw.c:741-784): chroma phase-alignment extra bits
++		 * (value 2 at Y start, 3 at end) and one extra luma
++		 * line in the Y window as chroma lookahead. X start
++		 * extra bits stay 0: value 2 lags chroma one 2-pixel
++		 * group (Libre measurement, BSP ge2d_hw.c:1165-1166).
++		 */
++		regmap_write(ge2d->map, GE2D_SRC1_Y_START_END,
++			     GE2D_START_EXTRA |
++			     FIELD_PREP(GE2D_START, src1_clip->top) |
++			     GE2D_END_EXTRA | GE2D_END_EXTRA0 |
++			     FIELD_PREP(GE2D_END,
++					min_t(u32, src1_clip->top + heighti,
++					      GENMASK(12, 0))));
++		regmap_write(ge2d->map, GE2D_SRC1_X_START_END,
++			     FIELD_PREP(GE2D_START, src1_clip->left) |
++			     GE2D_END_EXTRA | GE2D_END_EXTRA0 |
++			     FIELD_PREP(GE2D_END,
++					src1_clip->left + widthi - 1));
++		/*
++		 * The write windows are global registers: this branch
++		 * MUST also program SRC2/DST (compose rect) or a fresh
++		 * boot leaves them at reset and the engine "completes"
++		 * after one pixel (measured on GXLX2 2026-12-10).
++		 */
++		regmap_write(ge2d->map, GE2D_SRC2_Y_START_END,
++			     FIELD_PREP(GE2D_START, ctx->out.crop.top) |
++			     FIELD_PREP(GE2D_END, ctx->out.crop.top +
++					ctx->out.crop.height - 1));
++		regmap_write(ge2d->map, GE2D_SRC2_X_START_END,
++			     FIELD_PREP(GE2D_START, ctx->out.crop.left) |
++			     FIELD_PREP(GE2D_END, ctx->out.crop.left +
++					ctx->out.crop.width - 1));
++		regmap_write(ge2d->map, GE2D_DST_Y_START_END,
++			     FIELD_PREP(GE2D_START, ctx->out.crop.top) |
++			     FIELD_PREP(GE2D_END, ctx->out.crop.top +
++					ctx->out.crop.height - 1));
++		regmap_write(ge2d->map, GE2D_DST_X_START_END,
++			     FIELD_PREP(GE2D_START, ctx->out.crop.left) |
++			     FIELD_PREP(GE2D_END, ctx->out.crop.left +
++					ctx->out.crop.width - 1));
+ 	} else {
+ 		regmap_write(ge2d->map, GE2D_SRC1_Y_START_END,
+ 			     FIELD_PREP(GE2D_END, ctx->in.pix_fmt.height - 1));
+@@ -522,7 +692,15 @@ static void device_run(void *priv)
+ 	ctx->in.buf = v4l2_m2m_next_src_buf(ctx->fh.m2m_ctx);
+ 	ctx->out.buf = v4l2_m2m_next_dst_buf(ctx->fh.m2m_ctx);
+ 
+-	if (ge2d_downscale_beyond_decimator(ctx)) {
++	/*
++	 * NV12 input needs the canvas provider (no chroma slot in the AXG
++	 * BADDR regs), no 90/270 rotation (the 4:2:0 chroma pairing
++	 * breaks under xy_swap) and no scaling (the polyphase window
++	 * model and the chroma lookahead interact; follow-up).
++	 */
++	if ((ctx->in.fmt->yuv && (!ge2d->canvas || ctx->xy_swap ||
++				  ge2d_scaling_ctx(ctx))) ||
++	    ge2d_downscale_beyond_decimator(ctx)) {
+ 		struct vb2_v4l2_buffer *src, *dst;
+ 
+ 		src = v4l2_m2m_src_buf_remove(ctx->fh.m2m_ctx);
+@@ -627,9 +805,21 @@ static int ge2d_start_streaming(struct vb2_queue *vq, unsigned int count)
+ 	if (ret)
+ 		return ret;
+ 
++	/*
++	 * Allocate the chroma canvas immediately after the luma one:
++	 * the vendor driver pairs them consecutively (index++ in
++	 * build_ge2d_config), the GX multi-canvas reader expects the
++	 * pair adjacent.
++	 */
++	if (ctx->in.fmt->yuv) {
++		ret = meson_canvas_alloc(canvas, &ctx->src1_canvas_uv);
++		if (ret)
++			goto free_src1;
++	}
++
+ 	ret = meson_canvas_alloc(canvas, &ctx->src2_canvas);
+ 	if (ret)
+-		goto free_src1;
++		goto free_src1_uv;
+ 
+ 	ret = meson_canvas_alloc(canvas, &ctx->dst1_canvas);
+ 	if (ret)
+@@ -640,6 +830,9 @@ static int ge2d_start_streaming(struct vb2_queue *vq, unsigned int count)
+ 
+ free_src2:
+ 	meson_canvas_free(canvas, ctx->src2_canvas);
++free_src1_uv:
++	if (ctx->in.fmt->yuv)
++		meson_canvas_free(canvas, ctx->src1_canvas_uv);
+ free_src1:
+ 	meson_canvas_free(canvas, ctx->src1_canvas);
+ 	return ret;
+@@ -651,6 +844,9 @@ static void ge2d_stop_streaming(struct vb2_queue *vq)
+ 	struct vb2_v4l2_buffer *vbuf;
+ 
+ 	if (V4L2_TYPE_IS_OUTPUT(vq->type) && ctx->canvases_allocated) {
++		if (ctx->in.fmt->yuv)
++			meson_canvas_free(ctx->ge2d->canvas,
++					  ctx->src1_canvas_uv);
+ 		meson_canvas_free(ctx->ge2d->canvas, ctx->src1_canvas);
+ 		meson_canvas_free(ctx->ge2d->canvas, ctx->src2_canvas);
+ 		meson_canvas_free(ctx->ge2d->canvas, ctx->dst1_canvas);
+@@ -721,15 +917,19 @@ vidioc_querycap(struct file *file, void *priv, struct v4l2_capability *cap)
+ 
+ static int vidioc_enum_fmt(struct file *file, void *priv, struct v4l2_fmtdesc *f)
+ {
+-	const struct ge2d_fmt *fmt;
++	unsigned int i, idx = 0;
+ 
+-	if (f->index >= NUM_FORMATS)
+-		return -EINVAL;
+-
+-	fmt = &formats[f->index];
+-	f->pixelformat = fmt->fourcc;
++	for (i = 0; i < NUM_FORMATS; i++) {
++		/* YUV formats are input-only (no DST writer yet) */
++		if (formats[i].yuv && f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE)
++			continue;
++		if (idx++ == f->index) {
++			f->pixelformat = formats[i].fourcc;
++			return 0;
++		}
++	}
+ 
+-	return 0;
++	return -EINVAL;
+ }
+ 
+ static int vidioc_g_selection(struct file *file, void *priv,
+@@ -844,6 +1044,10 @@ static void vidioc_setup_cap_fmt(struct ge2d_ctx *ctx, struct v4l2_pix_format *f
+ 
+ 	*f = frm_out->pix_fmt;
+ 
++	/* A YUV source cannot be the default capture format (input only) */
++	if (frm_out->fmt && frm_out->fmt->yuv)
++		f->pixelformat = formats[0].fourcc;
++
+ 	/* The capture frame follows the source crop, not the full frame */
+ 	f->width = frm_out->crop.width;
+ 	f->height = frm_out->crop.height;
+@@ -862,6 +1066,10 @@ static int vidioc_try_fmt_cap(struct file *file, void *priv, struct v4l2_format
+ 
+ 	vidioc_setup_cap_fmt(ctx, &fmt_cap);
+ 
++	/* YUV formats are input-only: fall back to the default RGB format */
++	if (fmt->yuv)
++		fmt = &formats[0];
++
+ 	fmt_cap.pixelformat = fmt->fourcc;
+ 
+ 	fmt_cap.bytesperline = max(f->fmt.pix.bytesperline,
+@@ -939,8 +1147,14 @@ static int vidioc_try_fmt_out(struct file *file, void *priv, struct v4l2_format
+ 	f->fmt.pix.bytesperline = max(f->fmt.pix.bytesperline,
+ 				      ALIGN((f->fmt.pix.width * fmt->depth) >> 3, 8));
+ 
+-	f->fmt.pix.sizeimage = max(f->fmt.pix.sizeimage,
+-				   f->fmt.pix.height * f->fmt.pix.bytesperline);
++	if (fmt->yuv)
++		/* Y + interleaved CbCr at half luma line count */
++		f->fmt.pix.sizeimage = max(f->fmt.pix.sizeimage,
++					   f->fmt.pix.bytesperline *
++					   f->fmt.pix.height * 3 / 2);
++	else
++		f->fmt.pix.sizeimage = max(f->fmt.pix.sizeimage,
++					   f->fmt.pix.height * f->fmt.pix.bytesperline);
+ 
+ 	return 0;
+ }
+-- 
+2.56.1
+

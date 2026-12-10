@@ -28,7 +28,7 @@ still yields CCW for ROTATE 90; both must agree as fixed here.
 diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
 --- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
 +++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
-@@ -315,8 +315,8 @@
+@@ -315,7 +315,7 @@
  	/* Start */
  	regmap_write(ge2d->map, GE2D_CMD_CTRL,
  		     (ctx->xy_swap ? GE2D_DST_XY_SWAP : 0) |

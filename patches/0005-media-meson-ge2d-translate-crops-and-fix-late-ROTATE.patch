@@ -1,0 +1,159 @@
+From 16c0e66f245f1f9b3f5d3b3c600b88d976290c44 Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@fatbird>
+Date: Thu, 10 Dec 2026 11:03:05 +0100
+Subject: [PATCH 5/8] media: meson-ge2d: translate crops and fix late-ROTATE
+ geometry
+
+GE2D is a pure screen-space engine: it reads SRC1 at the DESTINATION
+coordinates and clamps out-of-clip reads to the crop edge, so a
+selection crop must be expressed as a base-address shift, not just
+a clip window. Shift the SRC1 base by (in.crop.origin -
+out.crop.origin) and clip SRC1 to the compose rect when there is no
+xy-swap (the rotation path keeps the legacy clip-only behaviour);
+GX canvas LUT address granularity is 8 bytes, so odd origins
+quantise for RGB32.
+
+Also make vidioc_setup_cap_fmt() size the capture queue from
+in.crop (blitter convention, as in s5p-g2d), and recompute
+bytesperline/sizeimage from the ROTATED width in the ROTATE control
+path: previously a client setting ROTATE after capture S_FMT got
+the unrotated source stride, which could make the hardware write
+past the capture buffer.
+
+Verified bit-exact on GXLX2 hardware: copy, crop-to-origin,
+crop-compose and late-ROTATE 90/270 (5/5).
+---
+ .../media/platform/amlogic/meson-ge2d/ge2d.c  | 73 +++++++++++++++----
+ 1 file changed, 58 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+index 479e480..cfd95c7 100644
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+@@ -182,6 +182,9 @@ static struct ge2d_frame *get_frame(struct ge2d_ctx *ctx,
+ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ {
+ 	struct ge2d_ctx *ctx = ge2d->curr;
++	struct v4l2_rect *src1_clip = &ctx->in.crop;
++	dma_addr_t src_dma = vb2_dma_contig_plane_dma_addr(&ctx->in.buf->vb2_buf, 0);
++	dma_addr_t dst_dma = vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0);
+ 	u32 reg;
+ 
+ 	/* Reset */
+@@ -199,10 +202,26 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 	regmap_write(ge2d->map, GE2D_DST1_STRIDE_CTRL,
+ 		     (ctx->out.pix_fmt.bytesperline + 7) >> 3);
+ 
+-	if (ge2d->canvas) {
+-		dma_addr_t src_dma = vb2_dma_contig_plane_dma_addr(&ctx->in.buf->vb2_buf, 0);
+-		dma_addr_t dst_dma = vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0);
++	/*
++	 * GE2D is a screen-space engine: SRC1 is read at the destination
++	 * coordinates and reads outside the SRC1 clip clamp to its edge.
++	 * To honour V4L2 CROP/COMPOSE semantics (dst[compose] = src[crop])
++	 * shift the SRC1 base by the origin delta and clip SRC1 to the
++	 * compose window, so the reader walks exactly the written area.
++	 * The GX video memory LUT addresses have 8-byte granularity, so
++	 * the shift is quantised down to it (use even crop/compose origins
++	 * for 32-bit formats). With a 90/270 rotation the coordinate
++	 * mapping is transposed; keep the legacy clip-only behaviour there.
++	 */
++	if (!ctx->xy_swap) {
++		src_dma += ((long)ctx->in.crop.top - ctx->out.crop.top) *
++			   ctx->in.pix_fmt.bytesperline +
++			   (long)(ctx->in.crop.left - ctx->out.crop.left) *
++			   (ctx->in.fmt->depth >> 3);
++		src1_clip = &ctx->out.crop;
++	}
+ 
++	if (ge2d->canvas) {
+ 		/*
+ 		 * GXL has no direct buffer-address registers: the DMA
+ 		 * addresses and strides live in canvas (video memory lut)
+@@ -234,12 +253,9 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 			     FIELD_PREP(GE2D_SRC2_CANVAS_ADDR, ctx->src2_canvas) |
+ 			     FIELD_PREP(GE2D_DST1_CANVAS_ADDR, ctx->dst1_canvas));
+ 	} else {
+-		regmap_write(ge2d->map, GE2D_SRC1_BADDR_CTRL,
+-			     (vb2_dma_contig_plane_dma_addr(&ctx->in.buf->vb2_buf, 0) + 7) >> 3);
+-		regmap_write(ge2d->map, GE2D_SRC2_BADDR_CTRL,
+-			     (vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0) + 7) >> 3);
+-		regmap_write(ge2d->map, GE2D_DST1_BADDR_CTRL,
+-			     (vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0) + 7) >> 3);
++		regmap_write(ge2d->map, GE2D_SRC1_BADDR_CTRL, (src_dma + 7) >> 3);
++		regmap_write(ge2d->map, GE2D_SRC2_BADDR_CTRL, (dst_dma + 7) >> 3);
++		regmap_write(ge2d->map, GE2D_DST1_BADDR_CTRL, (dst_dma + 7) >> 3);
+ 	}
+ 
+ 	regmap_write(ge2d->map, GE2D_GEN_CTRL0, 0);
+@@ -262,11 +278,11 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 		     GE2D_DST1_ENABLE);
+ 
+ 	regmap_write(ge2d->map, GE2D_SRC1_CLIPY_START_END,
+-		     FIELD_PREP(GE2D_START, ctx->in.crop.top) |
+-		     FIELD_PREP(GE2D_END, ctx->in.crop.top + ctx->in.crop.height - 1));
++		     FIELD_PREP(GE2D_START, src1_clip->top) |
++		     FIELD_PREP(GE2D_END, src1_clip->top + src1_clip->height - 1));
+ 	regmap_write(ge2d->map, GE2D_SRC1_CLIPX_START_END,
+-		     FIELD_PREP(GE2D_START, ctx->in.crop.left) |
+-		     FIELD_PREP(GE2D_END, ctx->in.crop.left + ctx->in.crop.width - 1));
++		     FIELD_PREP(GE2D_START, src1_clip->left) |
++		     FIELD_PREP(GE2D_END, src1_clip->left + src1_clip->width - 1));
+ 	regmap_write(ge2d->map, GE2D_SRC2_CLIPY_START_END,
+ 		     FIELD_PREP(GE2D_START, ctx->out.crop.top) |
+ 		     FIELD_PREP(GE2D_END, ctx->out.crop.top + ctx->out.crop.height - 1));
+@@ -641,9 +657,13 @@ static void vidioc_setup_cap_fmt(struct ge2d_ctx *ctx, struct v4l2_pix_format *f
+ 
+ 	*f = frm_out->pix_fmt;
+ 
++	/* The capture frame follows the source crop, not the full frame */
++	f->width = frm_out->crop.width;
++	f->height = frm_out->crop.height;
++
+ 	if (ctx->xy_swap) {
+-		f->width = frm_out->pix_fmt.height;
+-		f->height = frm_out->pix_fmt.width;
++		f->width = frm_out->crop.height;
++		f->height = frm_out->crop.width;
+ 	}
+ }
+ 
+@@ -848,12 +868,35 @@ static int ge2d_s_ctrl(struct v4l2_ctrl *ctrl)
+ 
+ 		vidioc_setup_cap_fmt(ctx, &fmt);
+ 
++		/*
++		 * setup_cap_fmt() copies the OUTPUT format wholesale, so its
++		 * bytesperline/sizeimage still describe the unrotated source
++		 * geometry. Recompute them from the rotated width exactly
++		 * like vidioc_try_fmt_cap() does, keeping any larger stride
++		 * already negotiated on the capture queue; otherwise the
++		 * hardware writes with the source stride into capture
++		 * buffers sized for the unrotated frame.
++		 */
++		fmt.bytesperline = max_t(u32, ctx->out.pix_fmt.bytesperline,
++					 ALIGN((fmt.width * ctx->out.fmt->depth) >> 3, 8));
++		fmt.sizeimage = fmt.height * fmt.bytesperline;
++
+ 		/*
+ 		 * If the rotation parameter changes the OUTPUT frames
+ 		 * parameters, take them in account
+ 		 */
+ 		ctx->out.pix_fmt = fmt;
+ 
++		/*
++		 * The destination clip must follow the new capture geometry:
++		 * a ROTATE set after capture S_FMT left out.crop at the
++		 * unrotated size and the engine never wrote the extra rows.
++		 */
++		ctx->out.crop.left = 0;
++		ctx->out.crop.top = 0;
++		ctx->out.crop.width = fmt.width;
++		ctx->out.crop.height = fmt.height;
++
+ 		break;
+ 	}
+ 
+-- 
+2.56.1
+

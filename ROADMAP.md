@@ -205,7 +205,27 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         always "fails"; compare only W*H*4 head region. Canonical g5f ko is now
         the board copy (md5 5733cf81; old scratch copy 775d7795 was stale).
         **G6 COMPLETE** (perf matrix + 30-min soak + S-matrix all PASS).
-- [ ] **G7 — code hygiene**: checkpatch-clean series, README, upstream-ready (do NOT post).
+- [x] **G7 DONE (series re-split + checkpatch + README)** 2026-12-10 tick 15
+      (patches/0001–0008 = upstream-ready series; old per-tick snapshots moved
+      to patches/history/). Reconstruction method: milestone states rebuilt by
+      applying history/0001–0006 to pristine (0003 had a corrupt hunk header
+      8,8→7,7 — fixed in place), corrected G5 commit = exact diff to final
+      worktree source; regs.h distribution audited per-milestone (only a
+      whitespace re-alignment was misplaced — every milestone self-contained,
+      macrocheck script). Binding yaml extended and split into its own commit
+      (checkpatch convention). Style fixes to worktree source (comment-only +
+      whitespace, behaviorally identical to the verified g7a ko): 2 trailing-*/
+      block comments, 3 open-paren alignments, 1 >75-char commit line.
+      VERIFIED: git apply of the 8-patch series onto pristine reproduces the
+      final worktree ge2d.c/ge2d-regs.h/Kconfig BYTE-IDENTICAL; checkpatch
+      --strict: zero warnings/errors except the deliberate missing
+      Signed-off-by (user adds own DCO identity at posting: `git am -s`).
+      FLEET PERSISTENCE BUG FOUND+FIXED: the ge2d DT node existed ONLY in the
+      worktree DTS — the rouge archive dt/ copy lacked it (next full rebuild
+      would silently drop GE2D support). Archive DTS now patched (+
+      .pre-ge2d.bak), matches worktree byte-for-byte; node captured as
+      patches/fleet-board-dts.patch (fleet-local, not upstream). README.md
+      written (status, series map, tooling, build loop, known limits).
   - [x] **G7a DONE (debug knobs stripped)** 2026-12-10 tick 14
         (worktree ge2d.c): removed the 4 `nv12_dst_map/src_fmt/expand/yphase`
         module_params, baking in the measured winning values (expand bits always
@@ -396,3 +416,11 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   knob-free ko is behaviorally identical to g5f. Canonical ko md5 81372fa9.
   Next: G7b — re-split 0002-0007 series against final worktree source, checkpatch
   (via stdin, never -f), README; then series re-verify from the rebuilt patches.
+- 2026-12-10 tick 15 — **G7 DONE → ALL CHECKLIST ITEMS COMPLETE**. Upstream-ready
+  8-patch series re-split from the verified final source (see checklist G7 for
+  method + the fleet archive-DTS persistence bug found+fixed). .136 healthy
+  (uptime 20 min at tick start, no board work needed this tick — host-side only);
+  .80 still dark (power cycle pending user). Series is checkpatch-clean modulo
+  deliberate signoff absence; round-trip verified byte-identical. Project now
+  awaits: (a) user decision on posting upstream, (b) .80 recovery for any
+  follow-up work (NV12+scale stretch, underflow-phase carry idea).

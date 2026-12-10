@@ -1,0 +1,141 @@
+From a65c69f593afd55271b673ae6f86ec56bf53626c Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@fatbird>
+Date: Thu, 10 Dec 2026 11:03:05 +0100
+Subject: [PATCH 2/8] media: meson-ge2d: add support for GXL/GXLX2 SoCs
+
+The GE2D 2D engine on GX-family SoCs (GXL, GXLX2 e.g. S905W/S905L2)
+uses a register block identical to AXG, but mapped 0x2000 lower
+inside its CBUS window: the engine registers sit at base+0x280
+instead of base+0x2280. Add an "amlogic,gxl-ge2d" compatible whose
+of_device_id data carries that reg_offset quirk. Register map and
+block base were triple-confirmed against the vendor 4.9 GPL driver
+(osmc/vero3-linux) and the stock Android DTB of a GXLX2 board.
+---
+ .../media/platform/amlogic/meson-ge2d/ge2d.c  | 51 +++++++++++++++++--
+ 1 file changed, 48 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+index c5dc039..1b363cd 100644
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+@@ -95,6 +95,7 @@ struct meson_ge2d {
+ 	struct device *dev;
+ 	struct regmap *map;
+ 	struct clk *clk;
++	struct clk *clk_gate;
+ 
+ 	/* vb2 queue lock */
+ 	struct mutex mutex;
+@@ -913,11 +914,26 @@ static const struct regmap_config meson_ge2d_regmap_conf = {
+ 	.max_register = GE2D_SRC2_STRIDE_CTRL,
+ };
+ 
++struct ge2d_soc_data {
++	/*
++	 * Offset of the GE2D_REG() register window start relative to the
++	 * DT reg base. On AXG the block registers start at node base +
++	 * GE2D_REG(0) == 0x2280; on GXL they start at node base + 0x280,
++	 * i.e. 0x2000 lower in the window.
++	 */
++	long reg_offset;
++};
++
++static const struct ge2d_soc_data ge2d_axg_data = { .reg_offset = 0 };
++static const struct ge2d_soc_data ge2d_gxl_data = { .reg_offset = -0x2000 };
++
+ static int ge2d_probe(struct platform_device *pdev)
+ {
++	const struct ge2d_soc_data *soc;
+ 	struct reset_control *rst;
+ 	struct video_device *vfd;
+ 	struct meson_ge2d *ge2d;
++	struct resource *res;
+ 	void __iomem *regs;
+ 	int ret = 0;
+ 	int irq;
+@@ -925,6 +941,10 @@ static int ge2d_probe(struct platform_device *pdev)
+ 	if (!pdev->dev.of_node)
+ 		return -ENODEV;
+ 
++	soc = device_get_match_data(&pdev->dev);
++	if (!soc)
++		soc = &ge2d_axg_data;
++
+ 	ge2d = devm_kzalloc(&pdev->dev, sizeof(*ge2d), GFP_KERNEL);
+ 	if (!ge2d)
+ 		return -ENOMEM;
+@@ -932,9 +952,13 @@ static int ge2d_probe(struct platform_device *pdev)
+ 	ge2d->dev = &pdev->dev;
+ 	mutex_init(&ge2d->mutex);
+ 
+-	regs = devm_platform_ioremap_resource(pdev, 0);
+-	if (IS_ERR(regs))
+-		return PTR_ERR(regs);
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!res)
++		return -ENODEV;
++	regs = devm_ioremap(&pdev->dev, res->start + soc->reg_offset,
++			    resource_size(res) - soc->reg_offset);
++	if (!regs)
++		return -ENOMEM;
+ 
+ 	ge2d->map = devm_regmap_init_mmio(ge2d->dev, regs,
+ 					  &meson_ge2d_regmap_conf);
+@@ -961,6 +985,13 @@ static int ge2d_probe(struct platform_device *pdev)
+ 		return PTR_ERR(ge2d->clk);
+ 	}
+ 
++	/* Optional functional gate (GXL: "g2d"); absent on AXG */
++	ge2d->clk_gate = devm_clk_get_optional(ge2d->dev, "g2d");
++	if (IS_ERR(ge2d->clk_gate)) {
++		dev_err(ge2d->dev, "failed to get g2d gate clock\n");
++		return PTR_ERR(ge2d->clk_gate);
++	}
++
+ 	reset_control_assert(rst);
+ 	udelay(1);
+ 	reset_control_deassert(rst);
+@@ -971,6 +1002,13 @@ static int ge2d_probe(struct platform_device *pdev)
+ 		return ret;
+ 	}
+ 
++	ret = clk_prepare_enable(ge2d->clk_gate);
++	if (ret) {
++		dev_err(ge2d->dev, "Cannot enable ge2d gate clk: %d\n", ret);
++		clk_disable_unprepare(ge2d->clk);
++		return ret;
++	}
++
+ 	ret = v4l2_device_register(&pdev->dev, &ge2d->v4l2_dev);
+ 	if (ret)
+ 		goto disable_clks;
+@@ -1015,6 +1053,7 @@ rel_vdev:
+ unreg_v4l2_dev:
+ 	v4l2_device_unregister(&ge2d->v4l2_dev);
+ disable_clks:
++	clk_disable_unprepare(ge2d->clk_gate);
+ 	clk_disable_unprepare(ge2d->clk);
+ 
+ 	return ret;
+@@ -1027,12 +1066,18 @@ static void ge2d_remove(struct platform_device *pdev)
+ 	video_unregister_device(ge2d->vfd);
+ 	v4l2_m2m_release(ge2d->m2m_dev);
+ 	v4l2_device_unregister(&ge2d->v4l2_dev);
++	clk_disable_unprepare(ge2d->clk_gate);
+ 	clk_disable_unprepare(ge2d->clk);
+ }
+ 
+ static const struct of_device_id meson_ge2d_match[] = {
+ 	{
+ 		.compatible = "amlogic,axg-ge2d",
++		.data = &ge2d_axg_data,
++	},
++	{
++		.compatible = "amlogic,gxl-ge2d",
++		.data = &ge2d_gxl_data,
+ 	},
+ 	{},
+ };
+-- 
+2.56.1
+

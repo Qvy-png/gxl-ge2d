@@ -1,0 +1,302 @@
+From 94e1f66fed503f117e96fe84acbf02edf70eb03f Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@fatbird>
+Date: Thu, 10 Dec 2026 11:03:05 +0100
+Subject: [PATCH 6/8] media: meson-ge2d: add polyphase bilinear scaling
+
+Program the GX horizontal/vertical scaler: a 33-phase bilinear
+coefficient bank (two banks), the SRC1 read window set to the crop
+rect (GI-022: the window MUST equal widthi/heighti or the SRC1
+reader stalls), DST/SRC2 write windows set to the compose rect, a
+/2 pre-decimator for any downscale, and the HSC div/advance
+controller per the vendor ge2d_hw.c. Scaling is expressed as
+compose-rect != crop-rect, so no format-negotiation change is
+needed.
+
+Downscale beyond 2x is rejected with ERROR-flagged buffers: a step
+> 1.0 deadlocks the pipeline even with the pre-decimator (live
+proven: the device survives the rejection).
+
+Edge placement verified exact on GXLX2 hardware at 2x down/up and
+crop+downscale combinations.
+---
+ .../platform/amlogic/meson-ge2d/ge2d-regs.h   |  18 ++
+ .../media/platform/amlogic/meson-ge2d/ge2d.c  | 199 ++++++++++++++++--
+ 2 files changed, 204 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d-regs.h b/drivers/media/platform/amlogic/meson-ge2d/ge2d-regs.h
+index 2a76dd4..82eace7 100644
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d-regs.h
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d-regs.h
+@@ -212,6 +212,24 @@
+ #define GE2D_HSC_INI_CTRL GE2D_REG(0x1e)
+ #define GE2D_HSC_ADV_CTRL GE2D_REG(0x1f)
+ #define GE2D_SC_MISC_CTRL GE2D_REG(0x20)
++
++#define GE2D_SC_HSC_DIV_EN		BIT(28)
++#define GE2D_SC_HSC_DIV_LENGTH		GENMASK(27, 15)
++#define GE2D_SC_PREHSC_EN		BIT(14)
++#define GE2D_SC_PREVSC_EN		BIT(13)
++#define GE2D_SC_VSC_EN			BIT(12)
++#define GE2D_SC_HSC_EN			BIT(11)
++#define GE2D_SC_VSC_BANK_LENGTH		GENMASK(7, 4)
++#define GE2D_SC_HSC_BANK_LENGTH		GENMASK(3, 0)
++
++/*
++ * Horizontal scaler advance controller: keeps the pre-decimator and the
++ * polyphase kernel pipelined (BSP ge2d_hw.c:1246-1264 formulas). Without
++ * it the scaler input rate mismatches and downscale stalls the pipeline.
++ */
++#define GE2D_HSC_ADV_NUM		GENMASK(31, 24)
++#define GE2D_HSC_ADV_PHASE		GENMASK(23, 0)
++
+ #define GE2D_VSC_NRND_POINT GE2D_REG(0x21)
+ #define GE2D_VSC_NRND_PHASE GE2D_REG(0x22)
+ #define GE2D_HSC_NRND_POINT GE2D_REG(0x23)
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+index cfd95c7..6e3f967 100644
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+@@ -179,12 +179,47 @@ static struct ge2d_frame *get_frame(struct ge2d_ctx *ctx,
+ 	}
+ }
+ 
++/*
++ * Polyphase scaler coefficient bank: 33 phases of the bilinear kernel,
++ * two Q2.10 fixed-point taps packed per word (vendor table). Loaded into
++ * both the horizontal and the vertical bank before each scaled job.
++ */
++static const u32 filt_coef_bilinear[] = {
++	0x00800000, 0x007e0200, 0x007c0400, 0x007a0600,
++	0x00780800, 0x00760a00, 0x00740c00, 0x00720e00,
++	0x00701000, 0x006e1200, 0x006c1400, 0x006a1600,
++	0x00681800, 0x00661a00, 0x00641c00, 0x00621e00,
++	0x00602000, 0x005e2200, 0x005c2400, 0x005a2600,
++	0x00582800, 0x00562a00, 0x00542c00, 0x00522e00,
++	0x00503000, 0x004e3200, 0x004c3400, 0x004a3600,
++	0x00483800, 0x00463a00, 0x00443c00, 0x00423e00,
++	0x00404000,
++};
++
++static void ge2d_load_scale_coef(struct meson_ge2d *ge2d, const u32 *coef)
++{
++	int i;
++
++	regmap_write(ge2d->map, GE2D_SCALE_COEF_IDX, 0x0000);
++	for (i = 0; i < ARRAY_SIZE(filt_coef_bilinear); i++)
++		regmap_write(ge2d->map, GE2D_SCALE_COEF, coef[i]);
++
++	regmap_write(ge2d->map, GE2D_SCALE_COEF_IDX, 0x0100);
++	for (i = 0; i < ARRAY_SIZE(filt_coef_bilinear); i++)
++		regmap_write(ge2d->map, GE2D_SCALE_COEF, coef[i]);
++}
++
+ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ {
+ 	struct ge2d_ctx *ctx = ge2d->curr;
+ 	struct v4l2_rect *src1_clip = &ctx->in.crop;
+ 	dma_addr_t src_dma = vb2_dma_contig_plane_dma_addr(&ctx->in.buf->vb2_buf, 0);
+ 	dma_addr_t dst_dma = vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0);
++	u32 widthi = ctx->in.crop.width;
++	u32 heighti = ctx->in.crop.height;
++	u32 widtho = ctx->xy_swap ? ctx->out.crop.height : ctx->out.crop.width;
++	u32 heighto = ctx->xy_swap ? ctx->out.crop.width : ctx->out.crop.height;
++	bool scaling = widthi != widtho || heighti != heighto;
+ 	u32 reg;
+ 
+ 	/* Reset */
+@@ -212,8 +247,11 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 	 * the shift is quantised down to it (use even crop/compose origins
+ 	 * for 32-bit formats). With a 90/270 rotation the coordinate
+ 	 * mapping is transposed; keep the legacy clip-only behaviour there.
++	 * When scaling, the SRC1 read window (below) carries the crop
++	 * origin instead and the base must stay at the frame start for
++	 * the scaler's phase mapping to agree with it.
+ 	 */
+-	if (!ctx->xy_swap) {
++	if (!ctx->xy_swap && !scaling) {
+ 		src_dma += ((long)ctx->in.crop.top - ctx->out.crop.top) *
+ 			   ctx->in.pix_fmt.bytesperline +
+ 			   (long)(ctx->in.crop.left - ctx->out.crop.left) *
+@@ -296,18 +334,125 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 		     FIELD_PREP(GE2D_START, ctx->out.crop.left) |
+ 		     FIELD_PREP(GE2D_END, ctx->out.crop.left + ctx->out.crop.width - 1));
+ 
+-	regmap_write(ge2d->map, GE2D_SRC1_Y_START_END,
+-		     FIELD_PREP(GE2D_END, ctx->in.pix_fmt.height - 1));
+-	regmap_write(ge2d->map, GE2D_SRC1_X_START_END,
+-		     FIELD_PREP(GE2D_END, ctx->in.pix_fmt.width - 1));
+-	regmap_write(ge2d->map, GE2D_SRC2_Y_START_END,
+-		     FIELD_PREP(GE2D_END, ctx->out.pix_fmt.height - 1));
+-	regmap_write(ge2d->map, GE2D_SRC2_X_START_END,
+-		     FIELD_PREP(GE2D_END, ctx->out.pix_fmt.width - 1));
+-	regmap_write(ge2d->map, GE2D_DST_Y_START_END,
+-		     FIELD_PREP(GE2D_END, ctx->out.pix_fmt.height - 1));
+-	regmap_write(ge2d->map, GE2D_DST_X_START_END,
+-		     FIELD_PREP(GE2D_END, ctx->out.pix_fmt.width - 1));
++	if (scaling) {
++		/*
++		 * The polyphase scaler derives its input geometry from the
++		 * SRC1 read window, so the window MUST be the crop rect,
++		 * not the full frame: a window wider than widthi/heighti
++		 * mismatches the phase mapping and stalls the SRC1 reader
++		 * (vendor known-issue GI-022). SRC2/DST windows are the
++		 * compose rect: the scaler output is anchored at
++		 * DST_X/Y_START, so a full-frame window would place the
++		 * scaled image at 0,0 regardless of the compose origin.
++		 */
++		regmap_write(ge2d->map, GE2D_SRC1_Y_START_END,
++			     FIELD_PREP(GE2D_START, ctx->in.crop.top) |
++			     FIELD_PREP(GE2D_END, ctx->in.crop.top + heighti - 1));
++		regmap_write(ge2d->map, GE2D_SRC1_X_START_END,
++			     FIELD_PREP(GE2D_START, ctx->in.crop.left) |
++			     FIELD_PREP(GE2D_END, ctx->in.crop.left + widthi - 1));
++		regmap_write(ge2d->map, GE2D_SRC2_Y_START_END,
++			     FIELD_PREP(GE2D_START, ctx->out.crop.top) |
++			     FIELD_PREP(GE2D_END, ctx->out.crop.top + ctx->out.crop.height - 1));
++		regmap_write(ge2d->map, GE2D_SRC2_X_START_END,
++			     FIELD_PREP(GE2D_START, ctx->out.crop.left) |
++			     FIELD_PREP(GE2D_END, ctx->out.crop.left + ctx->out.crop.width - 1));
++		regmap_write(ge2d->map, GE2D_DST_Y_START_END,
++			     FIELD_PREP(GE2D_START, ctx->out.crop.top) |
++			     FIELD_PREP(GE2D_END, ctx->out.crop.top + ctx->out.crop.height - 1));
++		regmap_write(ge2d->map, GE2D_DST_X_START_END,
++			     FIELD_PREP(GE2D_START, ctx->out.crop.left) |
++			     FIELD_PREP(GE2D_END, ctx->out.crop.left + ctx->out.crop.width - 1));
++	} else {
++		regmap_write(ge2d->map, GE2D_SRC1_Y_START_END,
++			     FIELD_PREP(GE2D_END, ctx->in.pix_fmt.height - 1));
++		regmap_write(ge2d->map, GE2D_SRC1_X_START_END,
++			     FIELD_PREP(GE2D_END, ctx->in.pix_fmt.width - 1));
++		regmap_write(ge2d->map, GE2D_SRC2_Y_START_END,
++			     FIELD_PREP(GE2D_END, ctx->out.pix_fmt.height - 1));
++		regmap_write(ge2d->map, GE2D_SRC2_X_START_END,
++			     FIELD_PREP(GE2D_END, ctx->out.pix_fmt.width - 1));
++		regmap_write(ge2d->map, GE2D_DST_Y_START_END,
++			     FIELD_PREP(GE2D_END, ctx->out.pix_fmt.height - 1));
++		regmap_write(ge2d->map, GE2D_DST_X_START_END,
++			     FIELD_PREP(GE2D_END, ctx->out.pix_fmt.width - 1));
++	}
++
++	if (scaling) {
++		u32 sc_prehsc_en = widthi > widtho;
++		u32 sc_prevsc_en = heighti > heighto;
++		u32 tmp_widthi = sc_prehsc_en ? ((widthi + 1) >> 1) : widthi;
++		u32 tmp_heighti = sc_prevsc_en ? ((heighti + 1) >> 1) : heighti;
++		u32 hsc_phase_step = (u32)(((u64)tmp_widthi << 18) / widtho) << 6;
++		u32 vsc_phase_step = (u32)(((u64)tmp_heighti << 18) / heighto) << 6;
++		u32 hsc_div_length = (124U << 24) / hsc_phase_step;
++		u64 multo = (u64)hsc_phase_step * hsc_div_length;
++		u32 rate_w = (widtho * 10) / widthi;
++		u32 rate_h = (heighto * 10) / heighti;
++		u32 hsc_ini_phase, vsc_ini_phase;
++		u32 hsc_rpt_p0_num, vsc_rpt_l0_num;
++
++		/*
++		 * The /2 pre-decimator runs for ANY downscale so the
++		 * polyphase kernel never sees a step > 1.0 (that would
++		 * deadlock the blit); device_run() rejects downscales
++		 * beyond what the single decimation stage covers.
++		 * Divider/advance values per BSP ge2d_hw.c:1246-1264.
++		 */
++		if (rate_h < 10) {
++			vsc_rpt_l0_num = 1;
++			vsc_ini_phase = rate_h ? (0x5000000 / rate_h - 0x800000)
++					       : 0x5000000;
++		} else {
++			vsc_rpt_l0_num = 2;
++			vsc_ini_phase = 0x800000 + 0x5000000 / rate_h;
++		}
++
++		if (rate_w < 10) {
++			hsc_rpt_p0_num = 1;
++			hsc_ini_phase = rate_w ? (0x5000000 / rate_w - 0x800000)
++					       : 0x5000000;
++		} else {
++			hsc_rpt_p0_num = 2;
++			hsc_ini_phase = 0x800000 + 0x5000000 / rate_w;
++		}
++
++		ge2d_load_scale_coef(ge2d, filt_coef_bilinear);
++
++		regmap_write(ge2d->map, GE2D_SC_MISC_CTRL,
++			     GE2D_SC_HSC_DIV_EN |
++			     FIELD_PREP(GE2D_SC_HSC_DIV_LENGTH, hsc_div_length) |
++			     FIELD_PREP(GE2D_SC_PREHSC_EN, sc_prehsc_en) |
++			     FIELD_PREP(GE2D_SC_PREVSC_EN, sc_prevsc_en) |
++			     GE2D_SC_VSC_EN | GE2D_SC_HSC_EN |
++			     FIELD_PREP(GE2D_SC_VSC_BANK_LENGTH, 4) |
++			     FIELD_PREP(GE2D_SC_HSC_BANK_LENGTH, 4));
++
++		regmap_write(ge2d->map, GE2D_HSC_START_PHASE_STEP, hsc_phase_step);
++		regmap_write(ge2d->map, GE2D_HSC_PHASE_SLOPE, 0);
++		regmap_write(ge2d->map, GE2D_HSC_INI_CTRL,
++			     (hsc_rpt_p0_num << 29) | (hsc_ini_phase & 0xffffff));
++		regmap_write(ge2d->map, GE2D_HSC_ADV_CTRL,
++			     FIELD_PREP(GE2D_HSC_ADV_NUM, (multo >> 24) & 0xff) |
++			     FIELD_PREP(GE2D_HSC_ADV_PHASE, multo & 0xffffff));
++
++		regmap_write(ge2d->map, GE2D_VSC_START_PHASE_STEP, vsc_phase_step);
++		regmap_write(ge2d->map, GE2D_VSC_PHASE_SLOPE, 0);
++		regmap_write(ge2d->map, GE2D_VSC_INI_CTRL,
++			     (vsc_rpt_l0_num << 29) | (vsc_ini_phase & 0xffffff));
++
++		regmap_write(ge2d->map, GE2D_VSC_NRND_POINT, 0);
++		regmap_write(ge2d->map, GE2D_VSC_NRND_PHASE, 0);
++		regmap_write(ge2d->map, GE2D_HSC_NRND_POINT, 0);
++		regmap_write(ge2d->map, GE2D_HSC_NRND_PHASE, 0);
++	} else {
++		regmap_write(ge2d->map, GE2D_SC_MISC_CTRL, 0);
++		regmap_write(ge2d->map, GE2D_HSC_START_PHASE_STEP, 0);
++		regmap_write(ge2d->map, GE2D_VSC_START_PHASE_STEP, 0);
++		regmap_write(ge2d->map, GE2D_HSC_INI_CTRL, 0);
++		regmap_write(ge2d->map, GE2D_VSC_INI_CTRL, 0);
++		regmap_write(ge2d->map, GE2D_HSC_ADV_CTRL, 0);
++	}
+ 
+ 	/* Color, no blend, use source color */
+ 	reg = GE2D_ALU_DO_COLOR_OPERATION_LOGIC(LOGIC_OPERATION_COPY,
+@@ -336,6 +481,23 @@ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ 		     GE2D_CBUS_CMD_WR);
+ }
+ 
++static bool ge2d_downscale_beyond_decimator(struct ge2d_ctx *ctx)
++{
++	u32 widthi = ctx->in.crop.width;
++	u32 heighti = ctx->in.crop.height;
++	u32 widtho = ctx->xy_swap ? ctx->out.crop.height : ctx->out.crop.width;
++	u32 heighto = ctx->xy_swap ? ctx->out.crop.width : ctx->out.crop.height;
++
++	/*
++	 * The polyphase kernel cannot decimate: a source step > 1.0
++	 * deadlocks the pipeline until reset. The single /2 pre-decimator
++	 * covers downscales up to ~2x; beyond that the step stays > 1.0
++	 * even after decimation, so fail the job instead of wedging the
++	 * device (cascaded decimation is not implemented).
++	 */
++	return ((widthi + 1) >> 1) > widtho || ((heighti + 1) >> 1) > heighto;
++}
++
+ static void device_run(void *priv)
+ {
+ 	struct ge2d_ctx *ctx = priv;
+@@ -346,6 +508,17 @@ static void device_run(void *priv)
+ 	ctx->in.buf = v4l2_m2m_next_src_buf(ctx->fh.m2m_ctx);
+ 	ctx->out.buf = v4l2_m2m_next_dst_buf(ctx->fh.m2m_ctx);
+ 
++	if (ge2d_downscale_beyond_decimator(ctx)) {
++		struct vb2_v4l2_buffer *src, *dst;
++
++		src = v4l2_m2m_src_buf_remove(ctx->fh.m2m_ctx);
++		dst = v4l2_m2m_dst_buf_remove(ctx->fh.m2m_ctx);
++		v4l2_m2m_buf_done(src, VB2_BUF_STATE_ERROR);
++		v4l2_m2m_buf_done(dst, VB2_BUF_STATE_ERROR);
++		v4l2_m2m_job_finish(ge2d->m2m_dev, ctx->fh.m2m_ctx);
++		return;
++	}
++
+ 	ge2d_hw_start(ge2d);
+ }
+ 
+-- 
+2.56.1
+
