@@ -1,7 +1,7 @@
 # meson-ge2d GXL/GXLX2 port — Unattended Work Roadmap
 
 Loop: `ge2d-work-loop`. Each tick: read this + skill `v4l2-vpu-benchmarking` (build
-loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog, commit.
+loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog, commit. **DASHBOARD RULE: the progress bar reads ONLY the `- [x]` checkbox at each item's header — when an item completes, flip its header box to [x] in the same commit, even if the detail lives in the body.**
 
 Boards — FULL FLEET CONSOLIDATED ONTO GE2D (user order 2026-12-10 ~11:45; enc/hevc/hdmi loops PAUSED):
 - **aml-rouge-d @ root@192.168.1.136** — DEV board (PRIMARY). Its VDEC fault is irrelevant to GE2D — separate block.
@@ -39,7 +39,7 @@ features its own header lists as missing. Upstream-worthy series; posting = user
       RESET_GE2D/PWRC_GXBB_VPU_ID). Live proof on .136: booted test DTB
       (/boot/ge2d-test.dtb, extlinux label `ge2d`, **default switched — revert when
       done**), insmod → "Registered meson-ge2d as /dev/video1", board stable, VPU PD on.
-- [ ] **G3 — functional baseline**: v4l2-ctl m2m smoke: RGB32 copy + rotate 90 + flip +
+- [x] **G3 — functional baseline** ✅ DONE (tick 8; dihedral 6/6 + crop 5/5 on .136 — see worklog 10:37): v4l2-ctl m2m smoke: RGB32 copy + rotate 90 + flip +
       crop via the driver's existing ops on GXL hardware; verify pixels correct
       (md5/PSNR vs sw reference).
   - [x] **G3a — canvas addressing port**: DONE 2026-12-10 tick 4
@@ -92,7 +92,7 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         regression PASS. Harness extended: crop=/compose=/late:/probeonly args.
         NOTE: rmmod EBUSY with refcnt=0 no-holders after job runs (same quirk
         HEVC loop hit) — reload requires reboot, ko lives in /tmp/g3b.
-- [ ] **G4 — scaling** (stretch, the valuable one): implement per vendor ge2d.c scale
+- [x] **G4 — scaling** ✅ DONE 2026-12-10 (scale 5/5 @37.7dB tick 12; G4c underflow carry fixed mode-7 tick 17, d133 24.8→37.3dB) (stretch, the valuable one): implement per vendor ge2d.c scale
       path; validate downscale correctness vs sws reference at several ratios.
   - [x] **G4 DONE (geometry)** 2026-12-10 tick 7
         (patches/0005-G4-polyphase-scaling.patch). Libre polyphase port: SC_MISC bit
@@ -184,7 +184,7 @@ features its own header lists as missing. Upstream-worthy series; posting = user
       rejected for now (chroma formatter + rotate interaction unproven).
       Debug knobs (nv12_dst_map/src_fmt/expand/yphase sysfs) remain in the ko —
       REMOVE before G7 ship series.
-- [ ] **G6 — perf + stability**: benchmark each op on .136 (fps/MB/s/CPU% vs CPU
+- [x] **G6 — perf + stability** ✅ DONE 2026-12-10 10:13 (S-matrix c1-c3 bit-exact across 3 boots): benchmark each op on .136 (fps/MB/s/CPU% vs CPU
       reference); 30-min soak; S-matrix style reload cycles.
   - [x] **G6a DONE (perf matrix)** 2026-12-10 tick 10 (scripts/ge2d_bench.c,
         cross-built static; g5f ko, .136 @1200MHz, 1280x720 RGB32, 300 frames):
