@@ -1,0 +1,184 @@
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+--- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
++++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
+@@ -15,6 +15,7 @@
+ #include <linux/slab.h>
+ #include <linux/timer.h>
+ #include <linux/regmap.h>
++#include <linux/soc/amlogic/meson-canvas.h>
+ 
+ #include <linux/platform_device.h>
+ #include <media/v4l2-device.h>
+@@ -80,6 +81,10 @@
+ 	u32 hflip;
+ 	u32 vflip;
+ 	u32 xy_swap;
++
++	/* Canvas IDs (GXL); unused when the SoC has direct BADDR regs */
++	u8 src1_canvas, src2_canvas, dst1_canvas;
++	bool canvases_allocated;
+ };
+ 
+ static inline struct ge2d_ctx *file_to_ge2d_ctx(struct file *filp)
+@@ -96,6 +101,7 @@
+ 	struct regmap *map;
+ 	struct clk *clk;
+ 	struct clk *clk_gate;
++	struct meson_canvas *canvas;
+ 
+ 	/* vb2 queue lock */
+ 	struct mutex mutex;
+@@ -186,20 +192,56 @@
+ 
+ 	usleep_range(100, 200);
+ 
+-	/* Implement CANVAS for non-AXG */
+-	regmap_write(ge2d->map, GE2D_SRC1_BADDR_CTRL,
+-		     (vb2_dma_contig_plane_dma_addr(&ctx->in.buf->vb2_buf, 0) + 7) >> 3);
+ 	regmap_write(ge2d->map, GE2D_SRC1_STRIDE_CTRL,
+ 		     (ctx->in.pix_fmt.bytesperline + 7) >> 3);
+-	regmap_write(ge2d->map, GE2D_SRC2_BADDR_CTRL,
+-		     (vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0) + 7) >> 3);
+ 	regmap_write(ge2d->map, GE2D_SRC2_STRIDE_CTRL,
+ 		     (ctx->out.pix_fmt.bytesperline + 7) >> 3);
+-	regmap_write(ge2d->map, GE2D_DST1_BADDR_CTRL,
+-		     (vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0) + 7) >> 3);
+ 	regmap_write(ge2d->map, GE2D_DST1_STRIDE_CTRL,
+ 		     (ctx->out.pix_fmt.bytesperline + 7) >> 3);
+ 
++	if (ge2d->canvas) {
++		dma_addr_t src_dma = vb2_dma_contig_plane_dma_addr(&ctx->in.buf->vb2_buf, 0);
++		dma_addr_t dst_dma = vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0);
++
++		/*
++		 * GXL has no direct buffer-address registers: the DMA
++		 * addresses and strides live in canvas (video memory lut)
++		 * entries selected by the CANVAS registers below. SRC2
++		 * reads back the destination buffer, as in the BADDR path.
++		 */
++		meson_canvas_config(ge2d->canvas, ctx->src1_canvas,
++				    lower_32_bits(src_dma),
++				    ctx->in.pix_fmt.bytesperline,
++				    ctx->in.pix_fmt.height,
++				    MESON_CANVAS_WRAP_NONE,
++				    MESON_CANVAS_BLKMODE_LINEAR, 0);
++		meson_canvas_config(ge2d->canvas, ctx->src2_canvas,
++				    lower_32_bits(dst_dma),
++				    ctx->out.pix_fmt.bytesperline,
++				    ctx->out.pix_fmt.height,
++				    MESON_CANVAS_WRAP_NONE,
++				    MESON_CANVAS_BLKMODE_LINEAR, 0);
++		meson_canvas_config(ge2d->canvas, ctx->dst1_canvas,
++				    lower_32_bits(dst_dma),
++				    ctx->out.pix_fmt.bytesperline,
++				    ctx->out.pix_fmt.height,
++				    MESON_CANVAS_WRAP_NONE,
++				    MESON_CANVAS_BLKMODE_LINEAR, 0);
++
++		regmap_write(ge2d->map, GE2D_SRC1_CANVAS,
++			     FIELD_PREP(GE2D_SRC1_CANVAS_ADDR, ctx->src1_canvas));
++		regmap_write(ge2d->map, GE2D_SRC2_DST_CANVAS,
++			     FIELD_PREP(GE2D_SRC2_CANVAS_ADDR, ctx->src2_canvas) |
++			     FIELD_PREP(GE2D_DST1_CANVAS_ADDR, ctx->dst1_canvas));
++	} else {
++		regmap_write(ge2d->map, GE2D_SRC1_BADDR_CTRL,
++			     (vb2_dma_contig_plane_dma_addr(&ctx->in.buf->vb2_buf, 0) + 7) >> 3);
++		regmap_write(ge2d->map, GE2D_SRC2_BADDR_CTRL,
++			     (vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0) + 7) >> 3);
++		regmap_write(ge2d->map, GE2D_DST1_BADDR_CTRL,
++			     (vb2_dma_contig_plane_dma_addr(&ctx->out.buf->vb2_buf, 0) + 7) >> 3);
++	}
++
+ 	regmap_write(ge2d->map, GE2D_GEN_CTRL0, 0);
+ 	regmap_write(ge2d->map, GE2D_GEN_CTRL1,
+ 		     FIELD_PREP(GE2D_INTERRUPT_CTRL, 2) |
+@@ -366,13 +408,38 @@
+ static int ge2d_start_streaming(struct vb2_queue *vq, unsigned int count)
+ {
+ 	struct ge2d_ctx *ctx = vb2_get_drv_priv(vq);
++	struct meson_canvas *canvas = ctx->ge2d->canvas;
++	int ret;
+ 
+ 	if (V4L2_TYPE_IS_OUTPUT(vq->type))
+ 		ctx->sequence_out = 0;
+ 	else
+ 		ctx->sequence_cap = 0;
+ 
++	if (!canvas || !V4L2_TYPE_IS_OUTPUT(vq->type) ||
++	    ctx->canvases_allocated)
++		return 0;
++
++	ret = meson_canvas_alloc(canvas, &ctx->src1_canvas);
++	if (ret)
++		return ret;
++
++	ret = meson_canvas_alloc(canvas, &ctx->src2_canvas);
++	if (ret)
++		goto free_src1;
++
++	ret = meson_canvas_alloc(canvas, &ctx->dst1_canvas);
++	if (ret)
++		goto free_src2;
++
++	ctx->canvases_allocated = true;
+ 	return 0;
++
++free_src2:
++	meson_canvas_free(canvas, ctx->src2_canvas);
++free_src1:
++	meson_canvas_free(canvas, ctx->src1_canvas);
++	return ret;
+ }
+ 
+ static void ge2d_stop_streaming(struct vb2_queue *vq)
+@@ -380,6 +447,13 @@
+ 	struct ge2d_ctx *ctx = vb2_get_drv_priv(vq);
+ 	struct vb2_v4l2_buffer *vbuf;
+ 
++	if (V4L2_TYPE_IS_OUTPUT(vq->type) && ctx->canvases_allocated) {
++		meson_canvas_free(ctx->ge2d->canvas, ctx->src1_canvas);
++		meson_canvas_free(ctx->ge2d->canvas, ctx->src2_canvas);
++		meson_canvas_free(ctx->ge2d->canvas, ctx->dst1_canvas);
++		ctx->canvases_allocated = false;
++	}
++
+ 	for (;;) {
+ 		if (V4L2_TYPE_IS_OUTPUT(vq->type))
+ 			vbuf = v4l2_m2m_src_buf_remove(ctx->fh.m2m_ctx);
+@@ -1009,6 +1083,14 @@
+ 		return ret;
+ 	}
+ 
++	ge2d->canvas = meson_canvas_get(ge2d->dev);
++	if (IS_ERR(ge2d->canvas) && PTR_ERR(ge2d->canvas) != -ENODEV) {
++		ret = PTR_ERR(ge2d->canvas);
++		goto disable_clks;
++	}
++	if (IS_ERR(ge2d->canvas))
++		ge2d->canvas = NULL;	/* no canvas provider (AXG): direct BADDR */
++
+ 	ret = v4l2_device_register(&pdev->dev, &ge2d->v4l2_dev);
+ 	if (ret)
+ 		goto disable_clks;
+diff --git a/drivers/media/platform/amlogic/meson-ge2d/Kconfig b/drivers/media/platform/amlogic/meson-ge2d/Kconfig
+--- a/drivers/media/platform/amlogic/meson-ge2d/Kconfig
++++ b/drivers/media/platform/amlogic/meson-ge2d/Kconfig
+@@ -5,6 +5,7 @@
+ 	depends on ARCH_MESON || COMPILE_TEST
+ 	select VIDEOBUF2_DMA_CONTIG
+ 	select V4L2_MEM2MEM_DEV
++	select MESON_CANVAS
+ 	help
+ 	  This is a v4l2 driver for Amlogic GE2D 2D graphics accelerator.
+ 	  GE2D is a standalone 2D graphic acceleration unit, with color converter,
+diff --git a/arch/arm64/boot/dts/amlogic/meson-gxlx2-s905w-q96x-rouge.dts b/arch/arm64/boot/dts/amlogic/meson-gxlx2-s905w-q96x-rouge.dts
+--- a/arch/arm64/boot/dts/amlogic/meson-gxlx2-s905w-q96x-rouge.dts
++++ b/arch/arm64/boot/dts/amlogic/meson-gxlx2-s905w-q96x-rouge.dts
+@@ -87,6 +87,7 @@
+ 		clock-names = "vapb", "g2d";
+ 		resets = <&reset RESET_GE2D>;
+ 		power-domains = <&pwrc PWRC_GXBB_VPU_ID>;
++		amlogic,canvas = <&canvas>;
+ 	};
+ 
+ 	mali: gpu@c0000 {

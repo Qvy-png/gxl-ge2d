@@ -39,6 +39,23 @@ features its own header lists as missing. Upstream-worthy series; posting = user
 - [ ] **G3 — functional baseline**: v4l2-ctl m2m smoke: RGB32 copy + rotate 90 + flip +
       crop via the driver's existing ops on GXL hardware; verify pixels correct
       (md5/PSNR vs sw reference).
+  - [x] **G3a — canvas addressing port**: DONE 2026-12-10 tick 4
+        (patches/0002-G3-gxl-ge2d-canvas-addressing.patch). DT-driven: ge2d node gains
+        `amlogic,canvas = <&canvas>`; probe does meson_canvas_get (-ENODEV→NULL keeps
+        AXG BADDR path untouched); 3 canvas IDs alloc'd per-ctx at OUTPUT streamon,
+        freed at stop_streaming; ge2d_hw_start configs src1/src2(=dst readback)/dst1
+        canvases + writes GE2D_SRC1_CANVAS/GE2D_SRC2_DST_CANVAS instead of BADDRs.
+        Kconfig: select MESON_CANVAS (vdec precedent). LIVE on .136: RGB32 64x64 copy
+        **bit-exact 4/4 frames** (harness scripts/ge2d_smoke.c — v4l2-ctl 1.30 silently
+        does NOT issue S_FMT for the OUTPUT queue, don't fight it).
+  - [ ] **G3b — flip/rotate wiring bug** (NEW, found by G3a dihedral test): ops all work
+        bit-exactly but driver wiring is swapped vs V4L2 spec: HFLIP→vflip, VFLIP→hflip,
+        ROTATE 90→CCW (spec=CW). ge2d_hw_start CMD_CTRL writes hflip→SRC1_Y_REV,
+        vflip→SRC1_X_REV (names transposed); rotate sets DST_XY_SWAP alone = transpose
+        composed with revs = CCW. Fix = swap the two REV bits, pair XY_SWAP with the
+        right REV for 90/270; affects AXG identically (same code) — upstream-worthy.
+        Verify with scripts/ge2d_smoke.c full dihedral matrix.
+  - [ ] G3c — crop (COMPOSE windows) verification.
 - [ ] **G4 — scaling** (stretch, the valuable one): implement per vendor ge2d.c scale
       path; validate downscale correctness vs sws reference at several ratios.
 - [ ] **G5 — NV12 input + CSC** (stretch): vendor YUV path; enables the transcode-glue
@@ -86,3 +103,15 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   BADDR regs, mainline driver writes them unconditionally → jobs will hit wrong
   regs; port canvas path (meson_canvas_get + v4l2 m2m) per Libre reference.
 - **2026-12-09 late — rouge-b (.127) eMMC CONFIRMED DEAD for big reads** (UART-diagnosed: small reads OK, vmlinuz/uInitrd ext4load fails 100%, 3/3 retries; u-boot at => is reachable, board otherwise healthy, DDR trains PASS). Recovery = SD boot: user to hand a microSD, fatbird will write Aml-q96x-rouge 7.2.8 img + install 7.2.15-Pf800 debs + disable /cpu-boost (rouge-c on same family proved 1632-marginal; assume worst). Until then .136 remains DEV+VALIDATION board.
+- 2026-12-10 tick 4 — **G3a canvas port DONE + live-verified**. Patch 0002 (see
+  checklist G3a). Built ko+DTB in podman debian:trixie (new pitfall: DTB build needs
+  host `gcc` in container too — cpp for DTS preprocessing; dtb target form is
+  `make ARCH=arm64 amlogic/<name>.dtb`, not the full path). Deployed to .136:
+  ge2d-test.dtb overwritten with canvas-phandle version (g2bak kept; safe because
+  ge2d is a module — boot path never touches the node), default still `ge2d` label.
+  Board rebooted clean; insmod clean; RGB32 copy bit-exact 4/4 frames via
+  scripts/ge2d_smoke.c (cross-compiled static — no gcc on rouge boards). Mid-session
+  the board watchdog-rebooted once (HEVC ladder collision, as predicted) — re-staged
+  ko per rule. Dihedral matrix found G3b wiring bug (flip/rotate axes swapped vs
+  V4L2 spec — pre-existing mainline bug, not canvas-related). Next tick: G3b fix +
+  re-verify all 8 transforms + crop (G3c).
