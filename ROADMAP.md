@@ -4,7 +4,7 @@ Loop: `ge2d-work-loop`. Each tick: read this + skill `v4l2-vpu-benchmarking` (bu
 loop) + `amlogic-tvbox-bringup`, do ONE bounded step, update checklist + worklog, commit. **DASHBOARD RULE: the progress bar reads ONLY the `- [x]` checkbox at each item's header — when an item completes, flip its header box to [x] in the same commit, even if the detail lives in the body.**
 
 Boards — FULL FLEET CONSOLIDATED ONTO GE2D (user order 2026-12-10 ~11:45; enc/hevc/hdmi loops PAUSED):
-- **aml-rouge-d @ root@192.168.1.136** — DEV board (PRIMARY). Its VDEC fault is irrelevant to GE2D — separate block.
+- **aml-bench @ root@192.168.1.136** — DEV board (PRIMARY). Its VDEC fault is irrelevant to GE2D — separate block.
 - ~~aml-rouge-b @ .80~~ REMOVED 2026-12-10 ~12:00: replacement box went completely dark (no ping/ssh/UART after provisioning + first-boot; user confirms dead). Old .127 eMMC-dead + replacement dead = rouge-b lineage retired; do not attempt recovery.
 - **aml-rouge-p295 @ qvy@192.168.1.178** (sudo pw 'q' via echo q|sudo -S, deploy key ~/Code/gxl-venc/deploy_key) — BENCHMARK board (clean boot, reference kernel fleet box; WiFi-only).
 - **aml-rouge-c @ root@192.168.1.197** — DISPLAY-PATH validation: GE2D output -> HDMI scanout (labwc desktop runs here at 1080p95). CAUTION: boots only via UART manual recipe — NEVER reboot unsupervised.
