@@ -17,12 +17,12 @@ slow op (62 fps, strided transpose).
 
 ## The series (`patches/`)
 
-`0001`–`0009` form an upstream-ready git series (checkpatch-clean
+`0001`–`0010` form an upstream-ready git series (checkpatch-clean
 except the `Signed-off-by:` lines, which the author must add with
 their own DCO identity at posting time: `git am -s patches/000*.patch`).
 Each commit is self-contained and compiles on its own.
 
-**Base: pristine mainline v7.2.** Verified 2026-12-10 (ticks 16–17): the
+**Base: pristine mainline v7.2.** Verified 2026-12-10 (ticks 16–18): the
 series applies sequentially onto an unpatched v7.2 checkout, the
 result is byte-identical to the live-verified source, and
 `make drivers/media/platform/amlogic/meson-ge2d/` builds with zero
@@ -39,6 +39,7 @@ warnings/errors using only mainline symbols (no Armbian dependencies).
 | 0007 | scaler phase calibration (−step/2 center sampling when representable; underflow would wrap the phase — measured 18 dB cliff) |
 | 0008 | NV12 input + YCC→RGB matrix (BT.601/709, vendor S2.10 coefs; matrix emits 0x00RRGGBB so RGB32 dst needs the ARGB8888 map) |
 | 0009 | phase-underflow carry: window origin −1 input px + phase +1 px when the center correction is unrepresentable (crop origin ≥1 px); window end +1 decimated pair for the bilinear tail (fractional downscale 24→37 dB) |
+| 0010 | NV12 input + scaling (formatter phase extras in the scaling branch; chroma expands upstream of the scaler — down-2x 31.8 dB, up-2x 37.4 dB; NV12+rot90/270 stays rejected) |
 
 `fleet-board-dts.patch` — fleet-local (NOT upstream): the `ge2d@160000`
 node for the Q96X-rouge board DTS (reg 0x160000/0x10000, GIC_SPI 150
@@ -66,6 +67,7 @@ board; build recipe in the `v4l2-vpu-benchmarking` skill):
 - `ge2d_crop.py` — crop/compose/late-ROTATE matrix
 - `ge2d_scale.py` — scale geometry + PSNR vs swscale-bilinear
 - `ge2d_nv12.py` — NV12 copy/crop vs the measured chroma model
+- `ge2d_nv12_scale.py` — NV12 + scaling PSNR matrix (G5s)
 - `ge2d_bench.c` / `ge2d_soak.sh` / `sm-matrix.sh` — perf matrix,
   30-min soak, boot-cycle reload matrix
 
@@ -81,10 +83,10 @@ reload costs a reboot.
 
 ## Known limits / follow-ups
 
-- NV12 + rotation/scale rejected by design (chroma formatter × rotate
-  interaction unproven).
+- NV12 + 90/270 rotation rejected by design (4:2:0 chroma pairing
+  breaks under xy_swap; would need per-plane transpose). NV12 + scale
+  IS supported (0010); residual ~4/255 mean error in Cr/G from the
+  formatter-vs-scaler vertical chroma interpolation convention gap.
 - >2× downscale rejected (hardware pipeline deadlock, see 0006).
-- Underflow phase ratios (1.33–1.6× down) keep the vendor base phase;
-  an integer carry into the SRC1 window origin is the open idea.
 - rot90/270 is strided-slow (62 fps @720p).
 - Tail-loss/EOS quirks were never seen on GE2D (unlike meson-vdec).

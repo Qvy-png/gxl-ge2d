@@ -184,6 +184,27 @@ features its own header lists as missing. Upstream-worthy series; posting = user
       rejected for now (chroma formatter + rotate interaction unproven).
       Debug knobs (nv12_dst_map/src_fmt/expand/yphase sysfs) remain in the ko —
       REMOVE before G7 ship series.
+  - [x] **G5s DONE (NV12 + scaling stretch)** 2026-12-10 tick 18
+        (patches/0010-media-meson-ge2d-support-NV12-input-with-scaling.patch).
+        The scale rejection was over-cautious: the chroma formatter expands
+        4:2:0 UPSTREAM of the polyphase scaler, so the scaling branch only
+        lacked the formatter phase extras (Y start value 2, X/Y end value 3)
+        that the non-scaling yuv branch programs; the +1 luma lookahead line
+        is already covered by the G4c window-end extension. Guard now keeps
+        only the no-canvas and xy_swap (rot90/270) rejections; ge2d_scaling_ctx
+        helper dropped (unused). LIVE on .136 (ko md5 69f3c00c, fresh boot
+        2ab75574): scripts/ge2d_nv12_scale.py ALL-PASS — down-2x 31.8 dB,
+        up-2x 37.4 dB, crop+down-2x 31.2 dB vs bilinear-of-verified-copy-model
+        (depth-checked, no stall), rot90 rejection + post-reject-alive PASS,
+        RGB32 bit-exact. Residual error distributed ~4/255 mean, Cr/G-heavy
+        (vertical chroma interp convention formatter-vs-scaler), NOT geometry:
+        honest limit of the reference model, edges land on target. Full
+        regressions re-PASS: dihedral 6/6, crop 5/5, scale 5/5 (37.7 dB),
+        nv12 ALL-PASS (case 3 updated: down-2x now completes). Series 10
+        patches (renumbered /10), 0010 checkpatch-clean modulo signoff.
+        NOTE: ge2d.ko is now ALSO installed in .136 /usr/lib/modules (md5
+        dcf88527, auto-loads at boot); rmmod EBUSY after jobs => reload dance
+        = cycle + rmmod-before-any-open + insmod /tmp ko (worked this tick).
 - [x] **G6 — perf + stability** ✅ DONE 2026-12-10 10:13 (S-matrix c1-c3 bit-exact across 3 boots): benchmark each op on .136 (fps/MB/s/CPU% vs CPU
       reference); 30-min soak; S-matrix style reload cycles.
   - [x] **G6a DONE (perf matrix)** 2026-12-10 tick 10 (scripts/ge2d_bench.c,
@@ -478,3 +499,11 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   9 patches (renumbered), 0009 checkpatch-clean, pristine-v7.2 apply+compile
   re-verifying. .80 still dark (power cycle pending user). Tools added:
   scripts/build-ko.sh (reusable module-only build), ge2d_carry.py, ge2d_carry_edge.py.
+- 2026-12-10 tick 18 — **G5s DONE: NV12 + scaling (last stretch item)**. See
+  checklist G5s. Two-hunk driver change (formatter extras in the scaling branch +
+  guard unlock), live-verified ALL-PASS first run on .136 with full regressions.
+  Board note: .136 now auto-loads a modules-dir ge2d (dcf88527) — the /tmp-ko
+  reload dance (cycle -> rmmod fresh -> insmod) still works. Series now 10
+  patches; pristine-v7.2 apply+compile re-verify running. Remaining open work:
+  user decision on posting upstream; NV12+rot90 stays rejected (chroma pairing
+  under xy_swap — would need per-plane transpose, not planned).

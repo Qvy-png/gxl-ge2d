@@ -1,7 +1,7 @@
 From c04c94c000000000000000000000000000000009 Mon Sep 17 00:00:00 2001
 From: Hermes <hermes@fatbird>
 Date: Thu, 10 Dec 2026 12:55:00 +0100
-Subject: [PATCH 9/9] media: meson-ge2d: carry phase underflow into the SRC1 window origin
+Subject: [PATCH 9/10] media: meson-ge2d: carry phase underflow into the SRC1 window origin
 
 The 24-bit start-phase field is fractional modulo one input pixel, so
 the center-sample correction (-phase_step/2) cannot be represented when

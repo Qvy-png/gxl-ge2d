@@ -1,7 +1,7 @@
 From 8928f813841038c97619f720d0aae7dbc14b5412 Mon Sep 17 00:00:00 2001
 From: Hermes <hermes@fatbird>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
-Subject: [PATCH 8/9] media: meson-ge2d: add NV12 input with YCC->RGB color
+Subject: [PATCH 8/10] media: meson-ge2d: add NV12 input with YCC->RGB color
  matrix
 
 Program the GX GE2D chroma formatter and color matrix so NV12 sources

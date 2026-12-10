@@ -1,7 +1,7 @@
 From 97581f0531c90e3734ba70f177dfa42928064c64 Mon Sep 17 00:00:00 2001
 From: Hermes <hermes@fatbird>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
-Subject: [PATCH 7/9] media: meson-ge2d: center the scaler sampling phase
+Subject: [PATCH 7/10] media: meson-ge2d: center the scaler sampling phase
 
 The 24-bit ini_phase field is fractional modulo one input pixel, and
 the vendor rate_w/rate_h are truncated tenths (widtho*10/widthi), so

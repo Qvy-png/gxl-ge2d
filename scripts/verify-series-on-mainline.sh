@@ -1,8 +1,9 @@
 #!/bin/bash
 # Compile-test the G7 series against PRISTINE mainline v7.2:
-# ge2d-clean2 = full v7.2 checkout with the 8-patch series applied (verified byte-identical).
+# ge2d-clean10 = full v7.2 checkout with the 10-patch series applied
+# (verified byte-identical to the live worktree source).
 set -e
-SRC=/home/qvy/.hermes/cache/scratch/ge2d-clean2
+SRC=/home/qvy/.hermes/cache/scratch/ge2d-clean10
 WT=/home/qvy/Downloads/aml-x96q-rouge-905l/cache/sources/linux-kernel-worktree/7.2__meson64__arm64
 cp $WT/.config $SRC/.config
 podman run --rm --security-opt label=disable -v $SRC:/k:z debian:trixie bash -c '

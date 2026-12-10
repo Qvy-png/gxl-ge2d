@@ -141,12 +141,12 @@ else:
     results.append(("crop0", "PASS" if nbad == 0 else "FAIL",
                     f"worst |diff|={worst} bad={nbad}"))
 
-# 3. down-2x must be REJECTED for NV12 (scaler+chroma lookahead deferred)
+# 3. down-2x now SUPPORTED (G5 stretch): must complete without ERROR flags
 rc, o = ssh(f"timeout 25 /tmp/g5/ge2d_smoke {DEV} /tmp/g5/in.nv12 /tmp/g5/dn.rgb {W} {H} "
             f"infmt=nv12 compose=0,0,32,24")
 errflag = o.count("ERROR flag")
-results.append(("down-2x-reject", "PASS" if errflag >= 1 and "DONE" in o else "FAIL",
-                f"ERROR-flagged frames={errflag}"))
+results.append(("down-2x", "PASS" if errflag == 0 and "DONE" in o else "FAIL",
+                f"completed, ERROR-flagged frames={errflag} (PSNR in ge2d_nv12_scale.py)"))
 
 # 4. rot90 must be rejected with ERROR bufs, device survives
 rc, o = ssh(f"timeout 25 /tmp/g5/ge2d_smoke {DEV} /tmp/g5/in.nv12 /tmp/g5/rot.rgb {W} {H} "

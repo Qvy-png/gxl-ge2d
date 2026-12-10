@@ -1,7 +1,7 @@
 From a65c69f593afd55271b673ae6f86ec56bf53626c Mon Sep 17 00:00:00 2001
 From: Hermes <hermes@fatbird>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
-Subject: [PATCH 2/9] media: meson-ge2d: add support for GXL/GXLX2 SoCs
+Subject: [PATCH 2/10] media: meson-ge2d: add support for GXL/GXLX2 SoCs
 
 The GE2D 2D engine on GX-family SoCs (GXL, GXLX2 e.g. S905W/S905L2)
 uses a register block identical to AXG, but mapped 0x2000 lower
