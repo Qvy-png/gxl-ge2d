@@ -313,3 +313,22 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   Bench source now tracked at scripts/ge2d_bench.c. Next tick: G6b soak +
   reload cycles IF board available (lease extension or .127 SD recovery);
   otherwise G7 hygiene prep (remove G5 sysfs debug knobs from ko).
+- 2026-12-10 tick 11 — **.80 dev-board migration staged; board went dark on first
+  label boot — POWER CYCLE REQUESTED (user action needed)**.
+  Deployed the validated GE2D stack to the fresh aml-rouge-b (.80): g5f ko +
+  board DTB (worktree build, ge2d node + canvas phandle confirmed in blob)
+  staged to /tmp/ge2d, DTB derated to SCP-safe 1200 MHz via fdtput (the worktree
+  DTS still carries the 1632 boost node — ALWAYS fdtput-disable before any
+  deploy, .136's derate was post-build too), installed as /boot/ge2d-test.dtb
+  with extlinux label `ge2d` + default switched (l0 kept, .gbak backup).
+  `shutdown -r now` at 08:58 → board unreachable ≥7 min (no ssh, ping loss,
+  ARP FAILED on fatbird = zero traffic). Most likely the known meson_gxl
+  warm-reboot PHY stall (this exact DTB booted dozens of times on .136 and the
+  ge2d node is inert at boot — module not installed in /usr/lib/modules);
+  cannot exclude a boot loop on the new label — .80 has NO serial tap
+  (ttyUSB0 is on rouge-c). WATCHDOG CANNOT HELP a PHY stall (userspace alive).
+  NEXT TICK: if .80 is back after power cycle → verify ge2d label booted
+  (/proc/device-tree ge2d node + no SYS_PLL boost line), insmod, smoke test,
+  then G6b soak. Consider a boot-time end0 down/up toggle unit on .80 given
+  the fleet PHY-stall pattern. If still dark after power cycle → serial move
+  to .80 or SD surgery to revert default=l0.
