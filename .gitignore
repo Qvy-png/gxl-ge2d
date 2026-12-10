@@ -1,1 +1,4 @@
-vendor/
+scripts/ge2d_bench
+scripts/ge2d_smoke
+scripts/ge2d_smoke_nv12
+scripts/__pycache__/

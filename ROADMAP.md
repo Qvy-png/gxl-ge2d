@@ -161,6 +161,31 @@ features its own header lists as missing. Upstream-worthy series; posting = user
       REMOVE before G7 ship series.
 - [ ] **G6 — perf + stability**: benchmark each op on .136 (fps/MB/s/CPU% vs CPU
       reference); 30-min soak; S-matrix style reload cycles.
+  - [x] **G6a DONE (perf matrix)** 2026-12-10 tick 10 (scripts/ge2d_bench.c,
+        cross-built static; g5f ko, .136 @1200MHz, 1280x720 RGB32, 300 frames):
+        copy 227.5 fps / 1677 MB/s · rot180 236.5 · hflip 235.4 · crop→½ 250.8 ·
+        down2 227.9 · up2 787.0 (½ src) · nv12 copy 251.6 · nv12crop 858.7 ·
+        **rot90 62.0 fps / 457 MB/s — the one slow op** (strided transpose).
+        CPU reference memcpy same size: 412.9 fps / 3044 MB/s at 100% of one core.
+        So GE2D copy ≈ 55% of single-core memcpy bandwidth (bus-bound engine at
+        1200 MHz SoC clock) — real value is offload + rotate-180/flip/crop/scale
+        at copy speed, NOT beating memcpy. Per-job overhead ≈ 1.2–5.8 ms varies
+        with dst size, not src (up2/nv12crop fastest per-frame). CAVEAT: bench
+        MBps column uses REQUESTED dims — for crop ops it overstates (driver
+        shrinks capture to crop). cpu% column is system-wide jiffies/4 cores.
+        HARNESS BUGS FIXED THIS TICK (each cost a cycle): (1) QBUF must happen
+        BEFORE STREAMON on this driver — streamon-then-QBUF gives EINVAL from
+        vb2 core (smoke harness always queued first); (2) OUTPUT refill must
+        DQBUF-then-QBUF the same index (re-queueing a DONE-state buffer = EINVAL);
+        (3) -O2 dead-store-eliminates memcpy onto unread malloc bufs (need
+        volatile sink); (4) O_NONBLOCK fd needs poll() before DQBUF (EAGAIN is
+        normal, not a hang). Abnormal exit mid-stream (after STREAMON) poisons
+        the module ctx -> every later open gets QBUF/S_FMT EINVAL until reboot
+        (rmmod EBUSY quirk) — harnesses must always streamoff+exit clean.
+  - [ ] **G6b PENDING (soak + reload cycles)**: 30-min continuous op loop +
+        reboot-cycle S-matrix. BLOCKED: .136 lease expired 08:30 (HEVC loop
+        reclaimed) and .127 still awaits SD recovery — needs lease extension
+        or .127 back. Numbers above are single-boot, 300-frame runs.
 - [ ] **G7 — code hygiene**: checkpatch-clean series, README, upstream-ready (do NOT post).
 
 ## Hard safety rules
@@ -275,3 +300,16 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   (no HEVC-ladder restarts after the cpu-boost fix). ko g5f in /tmp (re-stage after
   each boot); knobs still in ko for G6 tuning. Next: G6 perf+soak, then G5 stretch
   items (NV12+scale) only if G6 shows headroom.
+- 2026-12-10 tick 10 — **G6a perf matrix DONE on .136** (numbers + harness-bug
+  list in checklist G6a). Headline: 720p RGB32 copy 227 fps / 1.68 GB/s ≈ 55% of
+  single-core CPU memcpy (413 fps / 3.04 GB/s) — GE2D's value is offload + full
+  transform set at copy speed, not beating memcpy; rot90 is the only slow op
+  (62 fps, strided transpose). Four v4l2-m2m harness bugs burned+documented
+  (QBUF-before-STREAMON, DQBUF-refill, memcpy DCE, poll-before-DQBUF); one
+  abnormal-exit run poisoned the module ctx and cost a reboot (reboot also
+  needed anyway: /tmp wipe). Board rebooted 3× this tick (2 mine, 1 pre-existing
+  at 07:53); matrix completed on a clean single boot, verified by uptime.
+  .136 lease expired 08:30 mid-tick — G6b soak deferred (see checklist).
+  Bench source now tracked at scripts/ge2d_bench.c. Next tick: G6b soak +
+  reload cycles IF board available (lease extension or .127 SD recovery);
+  otherwise G7 hygiene prep (remove G5 sysfs debug knobs from ko).
