@@ -73,6 +73,7 @@ int main(int argc, char **argv)
 	struct v4l2_requestbuffers rq;
 	struct v4l2_buffer b;
 	int fd = open(dev, O_RDWR);
+	int in_nv12 = 0;
 	size_t sz = (size_t)w * h * 4;
 	FILE *fp;
 
@@ -80,6 +81,7 @@ int main(int argc, char **argv)
 		const char *a = argv[i];
 		if (!strncmp(a, "late:", 5)) { late[nlate++] = a + 5; continue; }
 		if (!strcmp(a, "probeonly")) continue;
+		if (!strcmp(a, "infmt=nv12")) { in_nv12 = 1; sz = (size_t)w * h * 3 / 2; continue; }
 		if (!strncmp(a, "crop=", 5)) {
 			int l, t, cw, ch;
 			if (sscanf(a + 5, "%d,%d,%d,%d", &l, &t, &cw, &ch) != 4) return 2;
@@ -98,7 +100,7 @@ int main(int argc, char **argv)
 	memset(&f, 0, sizeof f);
 	f.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
 	f.fmt.pix.width = w; f.fmt.pix.height = h;
-	f.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB32;
+	f.fmt.pix.pixelformat = in_nv12 ? V4L2_PIX_FMT_NV12 : V4L2_PIX_FMT_RGB32;
 	f.fmt.pix.field = V4L2_FIELD_NONE;
 	xioctl(fd, VIDIOC_S_FMT, &f);
 	printf("OUT fmt: %dx%d fourcc=%.4s bpl=%u sizeimage=%u\n",

@@ -131,8 +131,34 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         bogus 6.4 dB). OPEN: underflow ratios need an integer carry into the
         SRC1 window origin (deeper model, optional pre-G6); >2x downscale rpt
         probe not done.
-- [ ] **G5 — NV12 input + CSC** (stretch): vendor YUV path; enables the transcode-glue
-      use case (ffmpeg scale_v4l2 / v4l2videoconvert consumers).
+- [x] **G5 DONE (NV12 input + CSC)** 2026-12-10 tick 9
+      (patches/0007-G5-nv12-csc.patch — also folds ge2d-regs.h additions that the
+      committed 0002–0005 files had missed; series re-split at G7). NV12 OUTPUT
+      fourcc (24-bit hw_fmt, COLOR_MAP_NV12), BT.601/709 YCC→RGB matrix (vendor
+      S2.10 coefs + pre-offset −16/−128/−128 + SAT_IN), chroma canvas pair
+      (src1_canvas_uv at Y+bpl*h), chroma formatter HFMT/VFMT + vendor phases
+      (X=0x08, Y=0xc4), SRC1+SRC2 COLOR_EXPAND for YUV jobs.
+      BUGS FOUND+FIXED THIS TICK: (1) src_yuv window branch never programmed
+      SRC2/DST write windows (global regs → fresh-boot first NV12 job "completed"
+      after 1 pixel); (2) Y_CHR_PHASE code said 0x4c where comment/vendor say
+      0xc4 (0x4c = YUV→YUV lag value); (3) RPT_PIX bits set — BSP keeps clear;
+      (4) X window START_EXTRA must be 0 (2 lags chroma one 2-px group);
+      (5) CSC matrix emits 0x00RRGGBB (XRGB word), NOT the pass-through client
+      word — RGB32-class dst (BGRA8888 map) needs ARGB8888 map or every channel
+      lands one byte lane high (endian & expand bits proven irrelevant by live
+      sysfs sweeps); (6) SRC1 endian LITTLE correct on GXLX2 despite vendor
+      ge2dgen word carrying BIG for NV12 (swept both).
+      HW CHROMA MODEL (measured, verifier now models it exactly): luma input
+      clamped [16,235]; center-sited chroma interp — even row pulls 0.25 from
+      prev chroma row, odd row 0.25 toward next; odd x pulls ~0.5 toward next
+      chroma block; lookahead clamped to the SRC1 read window (crop edge).
+      LIVE on .136 (g5f ko): scripts/ge2d_nv12.py ALL-PASS — copy bad=0 worst=2,
+      crop0 bad=0 worst=1, down-2x + rot90 rejected ERROR-flagged with device
+      alive, RGB32 copy regression bit-exact (no CSC leak). G3/G4 regressions
+      re-PASS: crop 5/5, dihedral 6/6. NV12 rotation/scale intentionally
+      rejected for now (chroma formatter + rotate interaction unproven).
+      Debug knobs (nv12_dst_map/src_fmt/expand/yphase sysfs) remain in the ko —
+      REMOVE before G7 ship series.
 - [ ] **G6 — perf + stability**: benchmark each op on .136 (fps/MB/s/CPU% vs CPU
       reference); 30-min soak; S-matrix style reload cycles.
 - [ ] **G7 — code hygiene**: checkpatch-clean series, README, upstream-ready (do NOT post).
@@ -236,3 +262,16 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   ladder still running despite the 08:30 lease); every test batch re-checked uptime +
   re-staged the ko from /tmp per the standing rule, no work lost. Next: G5 (NV12+CSC)
   or G6 (perf) — G4b's underflow carry-into-window-origin idea is a stretch follow-up.
+- 2026-12-10 tick 9 — **G5 DONE (NV12 input + BT.601/709 CSC) + live-verified ALL-PASS**.
+  Continued the in-flight G5 from the 05:xx session (driver edits existed uncommitted;
+  board kept dying: rouge-d was 1632MHz-marginal like rouge-c — cpu-boost now disabled
+  in ge2d-test.dtb, board rock-stable at 1200MHz all tick). Root-caused the 1-pixel
+  write (missing SRC2/DST window programming in the yuv branch), fixed 4 more formatter
+  bugs (see checklist G5), and cracked the CSC lane puzzle via live sysfs sweeps +
+  purpose-built single-variable probes (flat-Y/Cb-ramp and Y-ramp/flat-chroma NV12
+  images): the matrix emits an XRGB word regardless of the fourcc map — the winning
+  dst map is ARGB8888 for RGB32-class captures. Verifier reference rebuilt around the
+  measured chroma interpolation model (bad=0). Board .136 healthy throughout this tick
+  (no HEVC-ladder restarts after the cpu-boost fix). ko g5f in /tmp (re-stage after
+  each boot); knobs still in ko for G6 tuning. Next: G6 perf+soak, then G5 stretch
+  items (NV12+scale) only if G6 shows headroom.
