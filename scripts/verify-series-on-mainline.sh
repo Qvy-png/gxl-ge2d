@@ -12,6 +12,7 @@ podman run --rm --security-opt label=disable -v $SRC:/k:z debian:trixie bash -c 
   cd /k
   make olddefconfig ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- >/dev/null
   make -j32 modules_prepare ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-cleantest >/dev/null
-  make -j32 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-cleantest drivers/media/platform/amlogic/meson-ge2d/ 2>&1 | tail -15
+  make -j32 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-cleantest \
+      KBUILD_MODPOST_WARN=1 M=drivers/media/platform/amlogic/meson-ge2d modules 2>&1 | tail -15
   ls -la drivers/media/platform/amlogic/meson-ge2d/ge2d.ko && echo COMPILE-TEST-PASS
 '

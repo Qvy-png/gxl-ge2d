@@ -1,7 +1,7 @@
 From 94e1f66fed503f117e96fe84acbf02edf70eb03f Mon Sep 17 00:00:00 2001
 From: Hermes <hermes@fatbird>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
-Subject: [PATCH 6/8] media: meson-ge2d: add polyphase bilinear scaling
+Subject: [PATCH 6/9] media: meson-ge2d: add polyphase bilinear scaling
 
 Program the GX horizontal/vertical scaler: a 33-phase bilinear
 coefficient bank (two banks), the SRC1 read window set to the crop

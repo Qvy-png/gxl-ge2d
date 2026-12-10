@@ -131,9 +131,31 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         down-1.6x/1.49x/1.33x = base (24.2/23.7/24.6). Regressions: scale 5/5
         (edges now EXACT 16/12 + 28/26, was 16/11), crop 5/5, dihedral 6/6.
         Also fixed: ge2d_scale.py psnr helper had the ref-stride bug (reported
-        bogus 6.4 dB). OPEN: underflow ratios need an integer carry into the
-        SRC1 window origin (deeper model, optional pre-G6); >2x downscale rpt
-        probe not done.
+        bogus 6.4 dB). RESOLVED by G4c below (underflow carry).
+  - [x] **G4c DONE (underflow phase carry)** 2026-12-10 tick 17
+        (patches/0009-media-meson-ge2d-carry-phase-underflow-into-the-wind.patch).
+        When base < step/2 and the crop origin has headroom (>= 1 input px,
+        !xy_swap): shift the SRC1 read-window start back by ONE INPUT PIXEL
+        (2 source px under the /2 predec — preserves decimator pairing) and
+        add a full 2^24 (1 input px) to the phase — same absolute sampling,
+        now representable. Origin-0 keeps the G4b base rule (negative phase
+        is physically unreachable there: the ideal sample lies before the
+        frame). Discovery path (live carry_mode sysfs sweep, 7 variants,
+        one ko): (a) clip register is IRRELEVANT to scaler reads (modes
+        1≡2≡3) — only the START_END window anchors; (b) the naive same-extent
+        window shift REGRESSED (24.8→19.0 dB): the last output samples
+        straddle the crop end and were edge-clamped by the tight shifted
+        window (row-tail RMSE 30 vs 4); (c) fix = extend window END by
+        carry + one decimated pair (+2 src px) when the frame has them —
+        wider-than-geometry window does NOT trigger GI-022 (that stall is
+        the start=0/full-frame mismatch). LIVE on .136 (knob-free ko
+        6ba9f89a): d133-o4 24.8→37.3, d16-o4 24.6→37.0, d149-o6 24.4→31.6
+        (vertical at frame edge, extension guarded off — honest limit),
+        origin-0 base cases 25.4→33.1 (tail extension helps them too),
+        down-2x unchanged 37.7/37.8. Full regression PASS: scale 5/5,
+        crop 5/5, dihedral 6/6, nv12 ALL-PASS. Series renumbered 1/9..9/9,
+        0009 checkpatch-clean (signoff-only gap), applies to the verified
+        0001-0008 state byte-identical.
 - [x] **G5 DONE (NV12 input + CSC)** 2026-12-10 tick 9
       (patches/0007-G5-nv12-csc.patch — also folds ge2d-regs.h additions that the
       committed 0002–0005 files had missed; series re-split at G7). NV12 OUTPUT
@@ -441,3 +463,18 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   Recipe tracked: scripts/verify-series-on-mainline.sh. README updated with
   the base claim. The series is now provably posting-ready: rebase onto any
   newer tree is a plain `git am` exercise, no Armbian entanglement.
+- 2026-12-10 tick 17 — **G4c DONE: underflow phase carry — the last OPEN item**.
+  Fractional downscale ratios (1.33x–1.6x) were stuck at ~24 dB since G4b because
+  the center-sample correction underflows the 24-bit fractional phase field. Fix:
+  carry one input pixel into the SRC1 window origin (start −2 src px under the /2
+  predec, phase +2^24) when the crop origin has headroom; plus a window-END
+  extension (+1 decimated pair, frame-guarded) that fixes the edge-clamped bilinear
+  tail (this half alone lifted origin-0 cases 25.4→33.1 dB). Method: one ko with a
+  per-job carry_mode sysfs knob (7 variants) + sub-pixel edge-position probe — the
+  naive same-extent carry initially REGRESSED (19 dB) and the row-error map exposed
+  the tail-clamp cause. Clip regs proven irrelevant to scaler reads. LIVE .136
+  knob-free ko 6ba9f89a: carry cases 37.3/37.0/31.6 dB, down-2x unchanged, ALL
+  regressions PASS (scale 5/5, crop 5/5, dihedral 6/6, nv12 ALL-PASS). Series now
+  9 patches (renumbered), 0009 checkpatch-clean, pristine-v7.2 apply+compile
+  re-verifying. .80 still dark (power cycle pending user). Tools added:
+  scripts/build-ko.sh (reusable module-only build), ge2d_carry.py, ge2d_carry_edge.py.

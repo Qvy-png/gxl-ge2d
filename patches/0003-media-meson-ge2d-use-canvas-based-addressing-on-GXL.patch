@@ -1,7 +1,7 @@
 From 223deae61c044d8fe6be9a8a9f2a879029f366e3 Mon Sep 17 00:00:00 2001
 From: Hermes <hermes@fatbird>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
-Subject: [PATCH 3/8] media: meson-ge2d: use canvas-based addressing on GXL
+Subject: [PATCH 3/9] media: meson-ge2d: use canvas-based addressing on GXL
 
 GXL has no direct buffer-address (BADDR) registers: source and
 destination addresses must be routed through the CBUS canvas LUT,

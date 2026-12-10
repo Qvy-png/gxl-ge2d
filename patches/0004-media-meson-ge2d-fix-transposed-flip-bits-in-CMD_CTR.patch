@@ -1,7 +1,7 @@
 From 17f3d1e0e7f120603c9960466d936b87402f464d Mon Sep 17 00:00:00 2001
 From: Hermes <hermes@fatbird>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
-Subject: [PATCH 4/8] media: meson-ge2d: fix transposed flip bits in CMD_CTRL
+Subject: [PATCH 4/9] media: meson-ge2d: fix transposed flip bits in CMD_CTRL
 
 ge2d_hw_start() mapped V4L2_CID_HFLIP to GE2D_SRC1_Y_REV and
 V4L2_CID_VFLIP to GE2D_SRC1_X_REV - the two source-scan reversal

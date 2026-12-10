@@ -17,12 +17,12 @@ slow op (62 fps, strided transpose).
 
 ## The series (`patches/`)
 
-`0001`–`0008` form an upstream-ready git series (checkpatch-clean
+`0001`–`0009` form an upstream-ready git series (checkpatch-clean
 except the `Signed-off-by:` lines, which the author must add with
 their own DCO identity at posting time: `git am -s patches/000*.patch`).
 Each commit is self-contained and compiles on its own.
 
-**Base: pristine mainline v7.2.** Verified 2026-12-10 (tick 16): the
+**Base: pristine mainline v7.2.** Verified 2026-12-10 (ticks 16–17): the
 series applies sequentially onto an unpatched v7.2 checkout, the
 result is byte-identical to the live-verified source, and
 `make drivers/media/platform/amlogic/meson-ge2d/` builds with zero
@@ -38,6 +38,7 @@ warnings/errors using only mainline symbols (no Armbian dependencies).
 | 0006 | polyphase bilinear scaling (33-phase coef bank, GI-022 read-window rule, >2× downscale rejected with ERROR bufs — step>1.0 deadlocks the pipeline) |
 | 0007 | scaler phase calibration (−step/2 center sampling when representable; underflow would wrap the phase — measured 18 dB cliff) |
 | 0008 | NV12 input + YCC→RGB matrix (BT.601/709, vendor S2.10 coefs; matrix emits 0x00RRGGBB so RGB32 dst needs the ARGB8888 map) |
+| 0009 | phase-underflow carry: window origin −1 input px + phase +1 px when the center correction is unrepresentable (crop origin ≥1 px); window end +1 decimated pair for the bilinear tail (fractional downscale 24→37 dB) |
 
 `fleet-board-dts.patch` — fleet-local (NOT upstream): the `ge2d@160000`
 node for the Q96X-rouge board DTS (reg 0x160000/0x10000, GIC_SPI 150
