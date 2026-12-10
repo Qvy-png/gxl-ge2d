@@ -48,14 +48,24 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         Kconfig: select MESON_CANVAS (vdec precedent). LIVE on .136: RGB32 64x64 copy
         **bit-exact 4/4 frames** (harness scripts/ge2d_smoke.c — v4l2-ctl 1.30 silently
         does NOT issue S_FMT for the OUTPUT queue, don't fight it).
-  - [ ] **G3b — flip/rotate wiring bug** (NEW, found by G3a dihedral test): ops all work
-        bit-exactly but driver wiring is swapped vs V4L2 spec: HFLIP→vflip, VFLIP→hflip,
-        ROTATE 90→CCW (spec=CW). ge2d_hw_start CMD_CTRL writes hflip→SRC1_Y_REV,
-        vflip→SRC1_X_REV (names transposed); rotate sets DST_XY_SWAP alone = transpose
-        composed with revs = CCW. Fix = swap the two REV bits, pair XY_SWAP with the
-        right REV for 90/270; affects AXG identically (same code) — upstream-worthy.
-        Verify with scripts/ge2d_smoke.c full dihedral matrix.
-  - [ ] G3c — crop (COMPOSE windows) verification.
+  - [x] **G3b — flip/rotate wiring bug**: DONE 2026-12-10 tick 5
+        (patches/0003-G3b-flip-rotate-wiring.patch). One-hunk fix: CMD_CTRL write now
+        maps hflip→SRC1_X_REV, vflip→SRC1_Y_REV (were transposed); s_ctrl decomposition
+        untouched — with correct bits it yields spec-CW 90/270. LIVE on .136:
+        scripts/ge2d_dihedral.py all 6 spec elements **bit-exact** (identity, hf, vf,
+        rot180 @64x48; rot90, rot270 @48x64) vs software reference. Affects AXG
+        identically (same code) — upstream-worthy. Libre prior art has the correct
+        bit map but swapped 90/270 decomposition — both halves must agree.
+        FINDINGS for G3c: (a) harness pitfall — OUTPUT S_FMT writes negotiated
+        bytesperline back into the reused v4l2_format; capture S_FMT must memset it
+        or the driver honors the stale source stride (max() in try_fmt_cap) — cost a
+        debug cycle chasing "stride skew" that was client-side. (b) REAL latent driver
+        bug: ge2d_s_ctrl ROTATE path does `ctx->out.pix_fmt = fmt` from
+        setup_cap_fmt() which copies OUTPUT bytesperline and swaps only w/h —
+        a client setting ROTATE *after* capture S_FMT gets dst stride = source
+        stride (same class of bug as (a), driver-side). Reproduce in G3c with
+        control-after-format ordering, then fix setup_cap_fmt to recompute bpl.
+  - [ ] G3c — crop (COMPOSE windows) verification + the ROTATE-stride bug (b) above.
 - [ ] **G4 — scaling** (stretch, the valuable one): implement per vendor ge2d.c scale
       path; validate downscale correctness vs sws reference at several ratios.
 - [ ] **G5 — NV12 input + CSC** (stretch): vendor YUV path; enables the transcode-glue
@@ -115,3 +125,15 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   ko per rule. Dihedral matrix found G3b wiring bug (flip/rotate axes swapped vs
   V4L2 spec — pre-existing mainline bug, not canvas-related). Next tick: G3b fix +
   re-verify all 8 transforms + crop (G3c).
+- 2026-12-10 tick 5 — **G3b DONE + live-verified ALL-PASS**. One-hunk driver fix
+  (patches/0003): CMD_CTRL hflip→SRC1_X_REV, vflip→SRC1_Y_REV (transposed before);
+  s_ctrl untouched. New scripts/ge2d_dihedral.py: position-encoded 64×48 RGB32,
+  6 spec elements, byte-exact vs sw reference — all PASS on .136 (rot90/270 output
+  48×64). Debug cycle spent on apparent stride skew (3024/3072 wrong, first row OK):
+  was HARNESS artifact — reused v4l2_format carried OUTPUT's negotiated bpl=256 into
+  capture S_FMT, driver honored it (max() in try_fmt_cap); memset fixed. Latent
+  driver bug found en route: ROTATE s_ctrl overwrites ctx->out.pix_fmt with
+  setup_cap_fmt() output whose bytesperline is the unrotated source stride —
+  control-after-format ordering can make the HW write past the capture buffer
+  (sizeimage not recomputed). Reproduce safely + fix in G3c. Board .136 healthy
+  throughout (watchdog armed, no hangs); ko stays in /tmp (tmpfs, re-stage after reboot).

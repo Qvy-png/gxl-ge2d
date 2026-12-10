@@ -33,13 +33,20 @@ int main(int argc, char **argv)
 	size_t sz = (size_t)w * h * 4;
 	FILE *fp;
 
-	if (argc > 6) {
+	for (i = 6; i < argc; i++) {
 		struct v4l2_control c;
-		if (!strcmp(argv[6], "rot")) { c.id = V4L2_CID_ROTATE; c.value = 90; }
-		else if (!strcmp(argv[6], "hf")) { c.id = V4L2_CID_HFLIP; c.value = 1; }
-		else { c.id = V4L2_CID_VFLIP; c.value = 1; }
+		const char *a = argv[i];
+		if (!strcmp(a, "rot90")) { c.id = V4L2_CID_ROTATE; c.value = 90; }
+		else if (!strcmp(a, "rot180")) { c.id = V4L2_CID_ROTATE; c.value = 180; }
+		else if (!strcmp(a, "rot270")) { c.id = V4L2_CID_ROTATE; c.value = 270; }
+		else if (!strcmp(a, "rot0")) { c.id = V4L2_CID_ROTATE; c.value = 0; }
+		else if (!strcmp(a, "hf")) { c.id = V4L2_CID_HFLIP; c.value = 1; }
+		else if (!strcmp(a, "nof")) { c.id = V4L2_CID_HFLIP; c.value = 0; }
+		else if (!strcmp(a, "vf")) { c.id = V4L2_CID_VFLIP; c.value = 1; }
+		else if (!strcmp(a, "nvf")) { c.id = V4L2_CID_VFLIP; c.value = 0; }
+		else { fprintf(stderr, "bad ctrl %s\n", a); return 2; }
 		xioctl(fd, VIDIOC_S_CTRL, &c);
-		printf("ctrl %s set\n", argv[6]);
+		printf("ctrl %s set\n", a);
 	}
 
 	memset(&f, 0, sizeof f);
@@ -48,17 +55,20 @@ int main(int argc, char **argv)
 	f.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB32;
 	f.fmt.pix.field = V4L2_FIELD_NONE;
 	xioctl(fd, VIDIOC_S_FMT, &f);
-	printf("OUT fmt: %dx%d fourcc=%.4s sizeimage=%u\n",
+	printf("OUT fmt: %dx%d fourcc=%.4s bpl=%u sizeimage=%u\n",
 	       f.fmt.pix.width, f.fmt.pix.height,
-	       (char *)&f.fmt.pix.pixelformat, f.fmt.pix.sizeimage);
+	       (char *)&f.fmt.pix.pixelformat, f.fmt.pix.bytesperline,
+	       f.fmt.pix.sizeimage);
+	memset(&f, 0, sizeof f);
 	f.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 	f.fmt.pix.width = w; f.fmt.pix.height = h;
 	f.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB32;
 	f.fmt.pix.field = V4L2_FIELD_NONE;
 	xioctl(fd, VIDIOC_S_FMT, &f);
-	printf("CAP fmt: %dx%d fourcc=%.4s sizeimage=%u\n",
+	printf("CAP fmt: %dx%d fourcc=%.4s bpl=%u sizeimage=%u\n",
 	       f.fmt.pix.width, f.fmt.pix.height,
-	       (char *)&f.fmt.pix.pixelformat, f.fmt.pix.sizeimage);
+	       (char *)&f.fmt.pix.pixelformat, f.fmt.pix.bytesperline,
+	       f.fmt.pix.sizeimage);
 
 	memset(&rq, 0, sizeof rq);
 	rq.count = nbufs; rq.memory = V4L2_MEMORY_MMAP;
