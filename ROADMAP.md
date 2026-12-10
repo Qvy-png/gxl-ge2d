@@ -65,7 +65,30 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         a client setting ROTATE *after* capture S_FMT gets dst stride = source
         stride (same class of bug as (a), driver-side). Reproduce in G3c with
         control-after-format ordering, then fix setup_cap_fmt to recompute bpl.
-  - [ ] G3c — crop (COMPOSE windows) verification + the ROTATE-stride bug (b) above.
+  - [x] **G3c — crop + late-ROTATE fixes**: DONE 2026-12-10 tick 6
+        (patches/0004-G3c-crop-translation-and-rotate-stride.patch, 6 hunks).
+        FINDING: GE2D is a pure screen-space engine — it reads SRC1 at the
+        DESTINATION coordinates and clamps out-of-clip reads to the crop edge
+        (probed: dst(0,0)=src(8,12) was edge-clamp coincidence, only 1/768
+        translate-hits with the old clip-only code; same-coord copy elsewhere).
+        Neither mainline nor Libre prior art translates (Libre passes raw
+        src1_addr + crop-origin clips; their GI-022 is the same coord model).
+        FIX (3 parts, all in ge2d.c): (a) ge2d_hw_start shifts the SRC1 base
+        by (in.crop.origin − out.crop.origin) and clips SRC1 to the COMPOSE
+        rect when !xy_swap (GX canvas LUT addr granularity is 8 bytes → odd
+        origins quantise for RGB32; rotation path keeps legacy clip-only);
+        (b) vidioc_setup_cap_fmt makes capture size follow in.crop (blitter
+        convention, s5p-g2d style); (c) s_ctrl ROTATE now recomputes
+        bytesperline/sizeimage from the ROTATED width (was: wholesale copy of
+        source stride → late-ROTATE could make HW write past capture buffer:
+        48x64@bpl256 needed 16384, buffer was 12288) AND resets out.crop to
+        the new capture geometry (else DST clip stays unrotated → bottom
+        rows never written — caught by P4 first run: 768 zero px).
+        LIVE on .136: scripts/ge2d_crop.py 5/5 bit-exact (copy, crop→0,0,
+        crop→16,20 compose, late-rot90, late-rot270) + ge2d_dihedral.py 6/6
+        regression PASS. Harness extended: crop=/compose=/late:/probeonly args.
+        NOTE: rmmod EBUSY with refcnt=0 no-holders after job runs (same quirk
+        HEVC loop hit) — reload requires reboot, ko lives in /tmp/g3b.
 - [ ] **G4 — scaling** (stretch, the valuable one): implement per vendor ge2d.c scale
       path; validate downscale correctness vs sws reference at several ratios.
 - [ ] **G5 — NV12 input + CSC** (stretch): vendor YUV path; enables the transcode-glue
@@ -137,3 +160,15 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   control-after-format ordering can make the HW write past the capture buffer
   (sizeimage not recomputed). Reproduce safely + fix in G3c. Board .136 healthy
   throughout (watchdog armed, no hangs); ko stays in /tmp (tmpfs, re-stage after reboot).
+- 2026-12-10 tick 6 — **G3c DONE + live-verified 5/5 + dihedral 6/6 regression**.
+  Patch 0004: SRC1 base-shift crop translation (screen-space engine finding —
+  see checklist), capture-size-follows-crop, late-ROTATE stride/sizeimage +
+  dst-clip recompute. New scripts/ge2d_crop.py verifier; ge2d_smoke.c gained
+  crop=/compose=/late:/probeonly. BUG FOUND EN ROUTE: the ROTATE dst-crop reset
+  (part c second half) was invisible to format probes — only the pixel check
+  caught the 16 unwritten rows. **BOARD HOSTILITY**: .136 rebooted ~every 5 min
+  all tick (01:41, 01:59, 02:19-mine, 02:24, 02:26) despite the 08:30 GE2D lease —
+  HEVC p9-ab ladder suspected; all tests completed inside stable windows,
+  re-insmod after each boot (rmmod EBUSY quirk makes reboot the only reload path).
+  Next: G4 scaling (vendor ge2d_wq.c polyphase path; Libre GI-022 warns
+  crop-origin+scale interaction — now relevant since G3c added translation).
