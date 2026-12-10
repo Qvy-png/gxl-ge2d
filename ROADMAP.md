@@ -182,10 +182,15 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         normal, not a hang). Abnormal exit mid-stream (after STREAMON) poisons
         the module ctx -> every later open gets QBUF/S_FMT EINVAL until reboot
         (rmmod EBUSY quirk) — harnesses must always streamoff+exit clean.
-  - [ ] **G6b PENDING (soak + reload cycles)**: 30-min continuous op loop +
-        reboot-cycle S-matrix. BLOCKED: .136 lease expired 08:30 (HEVC loop
-        reclaimed) and .127 still awaits SD recovery — needs lease extension
-        or .127 back. Numbers above are single-boot, 300-frame runs.
+  - [ ] **G6b IN PROGRESS (soak running on .136)**: fleet roster confirms .136
+        is GE2D-validation-ONLY now (HEVC arm dropped) — board quiet. g5f ko
+        re-staged to /tmp/ge2d (md5-verified), insmod clean, smoke copy bit-exact.
+        30-min all-op soak (scripts/ge2d_soak.sh: copy/rot180/rot90/rot270/hf/vf/
+        crop/down2/up2/nv12/nv12crop x100f loop, RESULT schema SOAK|epoch|boot_id|
+        op|fps|rc) launched 09:23, ends ~09:54, log /tmp/ge2d/soak.log.
+        Interim @~900 iters: 0 nonzero-rc, 0 NA-fps, single boot_id (no reboots).
+        NEXT TICK: collect soak verdict (awk over soak.log; /tmp wiped on reboot —
+        scp soak.log to fatbird NOW if board still up), then reboot-cycle S-matrix.
 - [ ] **G7 — code hygiene**: checkpatch-clean series, README, upstream-ready (do NOT post).
 
 ## Hard safety rules
@@ -332,3 +337,9 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   then G6b soak. Consider a boot-time end0 down/up toggle unit on .80 given
   the fleet PHY-stall pattern. If still dark after power cycle → serial move
   to .80 or SD surgery to revert default=l0.
+- 2026-12-10 tick 12 — **G6b soak LAUNCHED on .136** (.80 still dark — power-cycle
+  still pending user; .136 confirmed quiet per fleet roster: HEVC arm dropped, no
+  timers/cron on board). g5f ko re-staged (md5 match), insmod clean, RGB32 copy
+  bit-exact. 30-min 11-op soak running detached (scripts/ge2d_soak.sh, RESULT
+  schema + boot_id per line); interim ~900 iters: zero failures, zero reboots.
+  Verdict + soak.log off-board copy = next tick, then reboot-cycle S-matrix.
