@@ -182,15 +182,18 @@ features its own header lists as missing. Upstream-worthy series; posting = user
         normal, not a hang). Abnormal exit mid-stream (after STREAMON) poisons
         the module ctx -> every later open gets QBUF/S_FMT EINVAL until reboot
         (rmmod EBUSY quirk) — harnesses must always streamoff+exit clean.
-  - [ ] **G6b IN PROGRESS (soak running on .136)**: fleet roster confirms .136
-        is GE2D-validation-ONLY now (HEVC arm dropped) — board quiet. g5f ko
-        re-staged to /tmp/ge2d (md5-verified), insmod clean, smoke copy bit-exact.
-        30-min all-op soak (scripts/ge2d_soak.sh: copy/rot180/rot90/rot270/hf/vf/
-        crop/down2/up2/nv12/nv12crop x100f loop, RESULT schema SOAK|epoch|boot_id|
-        op|fps|rc) launched 09:23, ends ~09:54, log /tmp/ge2d/soak.log.
-        Interim @~900 iters: 0 nonzero-rc, 0 NA-fps, single boot_id (no reboots).
-        NEXT TICK: collect soak verdict (awk over soak.log; /tmp wiped on reboot —
-        scp soak.log to fatbird NOW if board still up), then reboot-cycle S-matrix.
+  - [x] **G6b soak DONE 2026-12-10 tick 12** (reboot-cycle S-matrix still open):
+        .136 confirmed quiet per fleet roster (HEVC arm dropped, no timers/cron).
+        g5f ko re-staged to /tmp/ge2d (md5-verified), insmod clean, smoke copy
+        bit-exact. scripts/ge2d_soak.sh: 30-min loop over all 11 ops x100 frames
+        @640x480, RESULT schema SOAK|epoch|boot_id|op|fps|rc. VERDICT: **7865
+        iterations, 0 nonzero-rc, 0 NA-fps, single boot_id (no reboots)** — board
+        up 53 min across the run. Per-op avg fps (min): copy 616(480), rot180
+        647, hf 624, vf 645, crop 677, down2 617, nv12 676(597), rot90/270
+        267(201 — known slow transpose), up2 1734, nv12crop 1822. Log archived
+        fatbird scratch ge2d-soak-tick12.log. GOTCHA: the DONE summary line
+        pollutes naive boot_id uniq counts — filter `$2 ~ /^[0-9]/`.
+        REMAINING for G6b: reboot-cycle S-matrix (rmmod EBUSY => reload=reboot).
 - [ ] **G7 — code hygiene**: checkpatch-clean series, README, upstream-ready (do NOT post).
 
 ## Hard safety rules
@@ -343,3 +346,9 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   bit-exact. 30-min 11-op soak running detached (scripts/ge2d_soak.sh, RESULT
   schema + boot_id per line); interim ~900 iters: zero failures, zero reboots.
   Verdict + soak.log off-board copy = next tick, then reboot-cycle S-matrix.
+- 2026-12-10 tick 12 (final) — **G6b soak PASS**: 7865 iterations x 11 ops,
+  0 failures, 0 unexpected reboots (single boot_id across the run; the "2 boot_ids"
+  scare was the DONE line polluting uniq — now filtered). 30 min wall 09:23-09:53.
+  soak.log archived to fatbird scratch. .80 still dark at tick end — power-cycle
+  still pending user. Next: G6b reboot-cycle S-matrix, then G7 hygiene (strip the
+  4 nv12_* sysfs debug knobs from the ko — confirmed present in worktree ge2d.c).
