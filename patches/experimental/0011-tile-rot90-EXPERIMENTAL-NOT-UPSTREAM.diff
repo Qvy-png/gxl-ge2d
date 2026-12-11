@@ -1,0 +1,167 @@
+--- /home/qvy/.hermes/cache/scratch/ge2d-exp/ref-ge2d.c	2026-12-11 14:25:31.572539938 +0100
++++ /home/qvy/Downloads/aml-x96q-rouge-905l/cache/sources/linux-kernel-worktree/7.2__meson64__arm64/drivers/media/platform/amlogic/meson-ge2d/ge2d.c	2026-12-11 15:23:14.308958969 +0100
+@@ -80,6 +80,10 @@
+ 	u32 vflip;
+ 	u32 xy_swap;
+ 
++	/* Tile-chaining state (large pure rot90/270; see ge2d_tile_*) */
++	bool tiled;
++	u32 tiles_cur, tiles_total, tile_cols;
++
+ 	/* Canvas IDs (GXL); unused when the SoC has direct BADDR regs */
+ 	u8 src1_canvas, src2_canvas, dst1_canvas;
+ 	u8 src1_canvas_uv;	/* chroma plane canvas (NV12 input) */
+@@ -265,6 +269,100 @@
+ 	regmap_write(ge2d->map, GE2D_MATRIX_OFFSET, 0);
+ }
+ 
++/*
++ * Tile-chaining for large pure rotations. rot90/rot270 of big RGB32
++ * frames is bound by DRAM row locality on the strided side: measured
++ * on GXLX2, monolithic 1280x720 rot90 sustains ~458 MB/s while
++ * 512x288 tile-sized passes reach ~724 MB/s (2026-12-11). Split the
++ * job into tiles; the ISR chains the passes without a soft reset
++ * between them (per-window state is fully reprogrammed each pass).
++ */
++#define GE2D_TILE_W 512
++#define GE2D_TILE_H 288
++
++static u32 ge2d_cmd_ctrl_val(const struct ge2d_ctx *ctx)
++{
++	/*
++	 * Flip-bit mapping per PATCH 4/10 of the series (the two
++	 * source-scan reversal bits are transposed relative to their
++	 * names — proven empirically on GXLX2).
++	 */
++	return (ctx->xy_swap ? GE2D_DST_XY_SWAP : 0) |
++	       (ctx->hflip ? GE2D_SRC1_X_REV : 0) |
++	       (ctx->vflip ? GE2D_SRC1_Y_REV : 0) |
++	       GE2D_CBUS_CMD_WR;
++}
++
++/* Pure rot90 (vflip) / rot270 (hflip) of a large RGB32 frame, no
++ * scaling, no YUV, full-frame crops only. */
++static bool ge2d_tileable(const struct ge2d_ctx *ctx, u32 widthi, u32 heighti)
++{
++	if (!ctx->xy_swap || ctx->in.fmt->yuv)
++		return false;
++	if (ctx->hflip + ctx->vflip != 1)
++		return false;
++	if (ctx->in.fmt->depth != 32)
++		return false;
++	if (widthi < 640 || heighti < 360)
++		return false;
++	if (widthi * heighti < 307200)
++		return false;
++	/* The non-swap screen-space SRC1 shift is skipped under
++	 * xy_swap; tiles assume window == full frame. */
++	if (ctx->in.crop.width != ctx->in.pix_fmt.width ||
++	    ctx->in.crop.height != ctx->in.pix_fmt.height ||
++	    ctx->in.crop.left || ctx->in.crop.top)
++		return false;
++	return true;
++}
++
++static void ge2d_tile_program(struct meson_ge2d *ge2d, struct ge2d_ctx *ctx,
++			      u32 idx)
++{
++	u32 col = idx % ctx->tile_cols;
++	u32 row = idx / ctx->tile_cols;
++	u32 sx = col * GE2D_TILE_W;
++	u32 sy = row * GE2D_TILE_H;
++	u32 sw = min_t(u32, GE2D_TILE_W, ctx->in.pix_fmt.width - sx);
++	u32 sh = min_t(u32, GE2D_TILE_H, ctx->in.pix_fmt.height - sy);
++	u32 dl, dt;
++
++	/*
++	 * Destination tile in output-buffer space, from the verified
++	 * dihedral mappings (out(xo,yo) <- src coords):
++	 *   rot90:  src(yo, H-1-xo)  =>  xo in [H-sy-sh, H-sy),
++	 *                                 yo in [sx, sx+sw)
++	 *   rot270: src(W-1-yo, xo)  =>  xo in [sy, sy+sh),
++	 *                                 yo in [W-sx-sw, W-sx)
++	 */
++	if (ctx->vflip) {	/* rot90 */
++		dl = ctx->in.pix_fmt.height - sy - sh;
++		dt = sx;
++	} else {		/* rot270 */
++		dl = sy;
++		dt = ctx->in.pix_fmt.width - sx - sw;
++	}
++
++	regmap_write(ge2d->map, GE2D_SRC1_Y_START_END,
++		     FIELD_PREP(GE2D_START, sy) |
++		     FIELD_PREP(GE2D_END, sy + sh - 1));
++	regmap_write(ge2d->map, GE2D_SRC1_X_START_END,
++		     FIELD_PREP(GE2D_START, sx) |
++		     FIELD_PREP(GE2D_END, sx + sw - 1));
++	regmap_write(ge2d->map, GE2D_SRC2_Y_START_END,
++		     FIELD_PREP(GE2D_START, dt) |
++		     FIELD_PREP(GE2D_END, dt + sw - 1));
++	regmap_write(ge2d->map, GE2D_SRC2_X_START_END,
++		     FIELD_PREP(GE2D_START, dl) |
++		     FIELD_PREP(GE2D_END, dl + sh - 1));
++	regmap_write(ge2d->map, GE2D_DST_Y_START_END,
++		     FIELD_PREP(GE2D_START, dt) |
++		     FIELD_PREP(GE2D_END, dt + sw - 1));
++	regmap_write(ge2d->map, GE2D_DST_X_START_END,
++		     FIELD_PREP(GE2D_START, dl) |
++		     FIELD_PREP(GE2D_END, dl + sh - 1));
++}
++
+ static void ge2d_hw_start(struct meson_ge2d *ge2d)
+ {
+ 	struct ge2d_ctx *ctx = ge2d->curr;
+@@ -279,6 +377,15 @@
+ 	bool src_yuv = ctx->in.fmt->yuv;
+ 	u32 reg;
+ 
++	ctx->tiled = false;
++	if (ge2d_tileable(ctx, widthi, heighti)) {
++		ctx->tile_cols = DIV_ROUND_UP(widthi, GE2D_TILE_W);
++		ctx->tiles_total = ctx->tile_cols *
++				   DIV_ROUND_UP(heighti, GE2D_TILE_H);
++		ctx->tiles_cur = 0;
++		ctx->tiled = ctx->tiles_total >= 2;
++	}
++
+ 	/* Reset */
+ 	regmap_update_bits(ge2d->map, GE2D_GEN_CTRL1,
+ 			   GE2D_SOFT_RST, GE2D_SOFT_RST);
+@@ -624,6 +731,8 @@
+ 			     FIELD_PREP(GE2D_START, ctx->out.crop.left) |
+ 			     FIELD_PREP(GE2D_END, ctx->out.crop.left +
+ 					ctx->out.crop.width - 1));
++	} else if (ctx->tiled) {
++		ge2d_tile_program(ge2d, ctx, 0);
+ 	} else {
+ 		regmap_write(ge2d->map, GE2D_SRC1_Y_START_END,
+ 			     FIELD_PREP(GE2D_END, ctx->in.pix_fmt.height - 1));
+@@ -697,11 +806,7 @@
+ 	regmap_write(ge2d->map, GE2D_ALU_OP_CTRL, reg);
+ 
+ 	/* Start */
+-	regmap_write(ge2d->map, GE2D_CMD_CTRL,
+-		     (ctx->xy_swap ? GE2D_DST_XY_SWAP : 0) |
+-		     (ctx->hflip ? GE2D_SRC1_X_REV : 0) |
+-		     (ctx->vflip ? GE2D_SRC1_Y_REV : 0) |
+-		     GE2D_CBUS_CMD_WR);
++	regmap_write(ge2d->map, GE2D_CMD_CTRL, ge2d_cmd_ctrl_val(ctx));
+ }
+ 
+ static void device_run(void *priv)
+@@ -747,6 +852,14 @@
+ 		struct vb2_v4l2_buffer *src, *dst;
+ 		struct ge2d_ctx *ctx = ge2d->curr;
+ 
++		if (ctx->tiled && ctx->tiles_cur + 1 < ctx->tiles_total) {
++			ctx->tiles_cur++;
++			ge2d_tile_program(ge2d, ctx, ctx->tiles_cur);
++			regmap_write(ge2d->map, GE2D_CMD_CTRL,
++				     ge2d_cmd_ctrl_val(ctx));
++			return IRQ_HANDLED;
++		}
++
+ 		ge2d->curr = NULL;
+ 
+ 		src = v4l2_m2m_src_buf_remove(ctx->fh.m2m_ctx);

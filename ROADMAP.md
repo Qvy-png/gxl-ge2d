@@ -562,3 +562,28 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   optional, not urgent.
 - aml-2 RESTORED: variantC unloaded, blacklist removed, validated ko auto-loaded
   (/dev/video0), bench copy PASS post-restore.
+
+## 2026-12-11 15:40 — TILE-ROT90 EXPERIMENT: correct implementation, FALSIFIED performance hypothesis
+- Motivation: rot90 720p = 62 fps (458 MB/s) vs rot180/copy ~1760 MB/s; bench sweep showed
+  tile-sized rot90 blits at 705-724 MB/s (480x270/512x288) => hypothesized driver-internal
+  tiling would recover ~1.5x.
+- Implemented (ge2d-tile2.ko): 512x288 tile grid, ISR-chained passes (no soft reset
+  between), per-tile SRC1/SRC2/DST windows, pure rot90/rot270 RGB32 >=640x360 only.
+  First mapping attempt was WRONG (sx/sy role swap — dst origins went negative); caught by
+  the alias-proof 720p dihedral test (100% mismatch, not garbage). Fixed mapping:
+  rot90 out(xo,yo)<-src(yo,H-1-xo) => dst x in [H-sy-sh,H-sy), y in [sx,sx+sw).
+- CORRECTNESS: dihedral ALL-PASS at 1280x720 AND 640x480 (edge tiles) with unique-position
+  encoding (512px misplacement-proof). Monolithic ops unaffected.
+- PERFORMANCE: 640x480 252->275 fps (+9%); 1280x720 62.4 (= monolithic, ZERO gain);
+  1920x1080 27.9 (= monolithic). HYPOTHESIS FALSIFIED.
+- MECHANISM: the sweep's 724 MB/s came from SMALL-STRIDE buffers (1920B), not small windows.
+  Driver tiling keeps the buffer stride (5120B @720p) AND fragments DRAM-row utilization
+  (each 2048B run activates a row, skips the rest for later passes). Monolithic already
+  maximizes per-row utilization. rot90 @720p is genuinely stride-bound hardware behavior.
+- CORRECTION of earlier claim: "tiling could recover ~1.4x" was WRONG (measured). The
+  hardware-limit intuition was substantially right for large frames; small images are
+  faster only because their stride is smaller (cache/row effects), not window size.
+- ACTION: tiling REVERTED from worktree (back to series v2 = ref-ge2d.c, verified).
+  Kept as patches/experimental/0011-tile-rot90-EXPERIMENTAL-NOT-UPSTREAM.diff (167 lines)
+  + ge2d-tile2.ko in scratch — reference only, NOT for the series.
+- aml-2 restored: blacklist removed, validated ko auto-loads on reboot.

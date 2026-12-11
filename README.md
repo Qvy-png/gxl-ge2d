@@ -87,5 +87,8 @@ reload costs a reboot.
   IS supported (0010); residual ~4/255 mean error in Cr/G from the
   formatter-vs-scaler vertical chroma interpolation convention gap.
 - ~~>2× downscale rejected~~ **FALSIFIED 2026-12-11 (EXP C)**: with the guard off, 4×/8× downscale is pixel-exact (100/100 blocks) with no deadlock — the 0006 guard is a stale g5-era artifact; revise guard+commit message before posting.
-- rot90/270 is strided-slow (62 fps @720p).
+- rot90/270 is strided-slow (62 fps @720p) — MECHANISM PROVEN 2026-12-11: bound by the
+  buffer STRIDE (DRAM row locality), not window size; driver-internal tiling measured
+  ZERO gain at 720p (see ROADMAP tile experiment). Small images are faster only because
+  their stride is smaller.
 - Tail-loss/EOS quirks were never seen on GE2D (unlike meson-vdec).
