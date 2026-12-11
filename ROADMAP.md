@@ -546,3 +546,19 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   2. NV12+rot90 rejection: CORRECT (garbage output proven); fix = new driver work.
   3. >2x downscale rejection: FALSIFIED (100/100 pixel-exact @4x/8x, no deadlock);
      patch 0006 guard+claim MUST be revised before upstream posting.
+
+## 2026-12-11 14:40 — SERIES v2: >2x downscale guard REMOVED (fixes EXP C falsification)
+- Patch surgery on 0006/0008/0009/0010: guard function + device_run rejection excised
+  from 0006; 0008 rejection hunk rebuilt guard-free (yuv+scaling only); 0009 comment
+  synced both hunks; 0010 if-hunk rebuilt (yuv-only final) + ge2d_scaling_ctx removal
+  untouched (0010 hunk 1 already deleted it). Commit messages corrected (false deadlock
+  claim replaced with measured facts).
+- VERIFIED: series applies 0001->0010 clean on pristine v7.2; final ge2d.c
+  BYTE-IDENTICAL to fixed worktree source; regs.h/Kconfig identical; clean build
+  (LD [M] ge2d.ko, zero warnings); checkpatch --strict: only the deliberate missing
+  Signed-off-by (user adds via git am -s at posting).
+- Worktree source = fixed reference (guard-free). Fleet boards keep installed validated
+  ko (guard harmless there — only affects >2x jobs which were rejected); rebuild
+  optional, not urgent.
+- aml-2 RESTORED: variantC unloaded, blacklist removed, validated ko auto-loaded
+  (/dev/video0), bench copy PASS post-restore.
