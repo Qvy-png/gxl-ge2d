@@ -527,3 +527,22 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   aml-1 has no ge2d DT node. aml-4 off-limits (HEVC ladder active).
 - aml-2 state after experiments: rebooted w/ ge2d blacklisted; HEVC unaffected (vdec
   separate). RESTORE: rm /etc/modprobe.d/blacklist-ge2d-exp.conf after EXP N.
+
+## 2026-12-11 14:05 — EXP N VERDICT (NV12+rot90): rejection is CORRECT, failure mode = garbage not deadlock
+- variantN (xy_swap rejection off) on aml-2: job COMPLETES (rc=0, no hang, device healthy
+  after: copy 754fps). Output analysis (640x480 position-encoded NV12, dump 460800B):
+  LUMA 0.39% exact-match vs expected rot90 transpose (= random chance), chroma 0.57%.
+  => single-pass HW+driver CANNOT transpose NV12 canvas; the rejection protects users
+  from garbage. NOT a deadlock case.
+- Two-pass per-plane fix NOT expressible with current driver: format table has no
+  luma-only format (RGB32-family + NV12 only) and no 2-byte-element format for the
+  interleaved UV plane. Fixing NV12+rot90 properly = new driver work (add formats +
+  per-plane canvas passes), not a guard removal.
+- aml-2 RESTORED: rebooted, verified ge2d.ko auto-loaded, blacklist removed, board normal.
+- EXPERIMENT SUMMARY (all three caveats):
+  1. rot90 62fps: MIXED — strided-DRAM penalty real (~455 MB/s plateau @720p+), but
+     cache-resident sizes hit 634 MB/s => internal tiling could recover ~1.4x. Not an
+     absolute HW ceiling; monolithic path is near its DRAM-stride limit.
+  2. NV12+rot90 rejection: CORRECT (garbage output proven); fix = new driver work.
+  3. >2x downscale rejection: FALSIFIED (100/100 pixel-exact @4x/8x, no deadlock);
+     patch 0006 guard+claim MUST be revised before upstream posting.

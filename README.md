@@ -83,10 +83,9 @@ reload costs a reboot.
 
 ## Known limits / follow-ups
 
-- NV12 + 90/270 rotation rejected by design (4:2:0 chroma pairing
-  breaks under xy_swap; would need per-plane transpose). NV12 + scale
+- NV12 + 90/270 rotation rejected by design — **CONFIRMED 2026-12-11 (EXP N)**: with the rejection off the job completes but output is garbage (luma 0.39% match = random). Per-plane two-pass fix needs formats the driver lacks (no luma-only, no 2-byte chroma). NV12 + scale
   IS supported (0010); residual ~4/255 mean error in Cr/G from the
   formatter-vs-scaler vertical chroma interpolation convention gap.
-- >2× downscale rejected (hardware pipeline deadlock, see 0006).
+- ~~>2× downscale rejected~~ **FALSIFIED 2026-12-11 (EXP C)**: with the guard off, 4×/8× downscale is pixel-exact (100/100 blocks) with no deadlock — the 0006 guard is a stale g5-era artifact; revise guard+commit message before posting.
 - rot90/270 is strided-slow (62 fps @720p).
 - Tail-loss/EOS quirks were never seen on GE2D (unlike meson-vdec).
