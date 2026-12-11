@@ -21,8 +21,9 @@ PSNR. The residual is a distributed ~4/255 mean error concentrated
 in the Cr/G channels (vertical chroma interpolation convention
 difference between formatter and scaler), not a geometry or stall
 artifact: edges land on target and no job wedges the device. The
->2x downscale guard and the rotation rejection paths are unchanged
-and the device stays usable after rejections.
+rotation rejection path is unchanged and the device stays usable
+after rejections. The >2x downscale guard is removed: downscales
+beyond 2x measured pixel-exact to 8x (see PATCH 6).
 
 diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
 index 8cd4c49..f10a8bd 100644
@@ -60,7 +61,7 @@ index 8cd4c49..f10a8bd 100644
  				     FIELD_PREP(GE2D_END, ctx->in.crop.left - hcarry +
  						widthi - 1 + ext_x));
  		}
-@@ -734,12 +733,13 @@ static void device_run(void *priv)
+@@ -714,11 +713,12 @@ static void device_run(void *priv)
  
  	/*
  	 * NV12 input needs the canvas provider (no chroma slot in the AXG
@@ -73,9 +74,8 @@ index 8cd4c49..f10a8bd 100644
 +	 * read window carries the formatter phase extras in the scaling
 +	 * branch too.
  	 */
--	if ((ctx->in.fmt->yuv && (!ge2d->canvas || ctx->xy_swap ||
--				  ge2d_scaling_ctx(ctx))) ||
-+	if ((ctx->in.fmt->yuv && (!ge2d->canvas || ctx->xy_swap)) ||
- 	    ge2d_downscale_beyond_decimator(ctx)) {
+-	if (ctx->in.fmt->yuv && (!ge2d->canvas || ctx->xy_swap ||
+-				  ge2d_scaling_ctx(ctx))) {
++	if (ctx->in.fmt->yuv && (!ge2d->canvas || ctx->xy_swap)) {
  		struct vb2_v4l2_buffer *src, *dst;
  

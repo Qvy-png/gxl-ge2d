@@ -68,10 +68,10 @@ diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/pl
 +		u32 rate_h = (heighto * 10) / heighti;
 +
 +		/*
-+		 * The /2 pre-decimator runs for ANY downscale so the
-+		 * polyphase kernel never sees a step > 1.0 (that would
-+		 * deadlock the blit); device_run() rejects downscales
-+		 * beyond what the single decimation stage covers.
++		 * The /2 pre-decimator runs for ANY downscale; the
++		 * polyphase kernel sees step <= 1.0 up to 2x. Larger
++		 * ratios also run correctly on GXLX2 hardware
++		 * (measured pixel-exact to 8x downscale).
 +		 * Divider/advance values per BSP ge2d_hw.c:1246-1264.
 +		 */
 +		if (rate_h < 10) {
@@ -175,10 +175,10 @@ diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/pl
 -		u32 hsc_rpt_p0_num, vsc_rpt_l0_num;
 -
 -		/*
--		 * The /2 pre-decimator runs for ANY downscale so the
--		 * polyphase kernel never sees a step > 1.0 (that would
--		 * deadlock the blit); device_run() rejects downscales
--		 * beyond what the single decimation stage covers.
+-		 * The /2 pre-decimator runs for ANY downscale; the
+-		 * polyphase kernel sees step <= 1.0 up to 2x. Larger
+-		 * ratios also run correctly on GXLX2 hardware
+-		 * (measured pixel-exact to 8x downscale).
 -		 * Divider/advance values per BSP ge2d_hw.c:1246-1264.
 -		 */
 -		if (rate_h < 10) {

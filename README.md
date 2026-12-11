@@ -35,7 +35,7 @@ warnings/errors using only mainline symbols (no Armbian dependencies).
 | 0003 | canvas-based addressing (GXL has no direct BADDR regs; LUT granularity 8 bytes) |
 | 0004 | **bug fix, affects AXG too**: flip bits transposed in CMD_CTRL (hflip↔X_REV) |
 | 0005 | **bug fix, affects AXG too**: crop translation (GE2D is screen-space: reads SRC1 at dst coords), capture-size-follows-crop, late-ROTATE stride recompute |
-| 0006 | polyphase bilinear scaling (33-phase coef bank, GI-022 read-window rule, >2× downscale rejected with ERROR bufs — step>1.0 deadlocks the pipeline) |
+| 0006 | polyphase bilinear scaling (33-phase coef bank, GI-022 read-window rule; >2× downscale ALLOWED — measured pixel-exact to 8×, an earlier guard was falsified 2026-12-11) |
 | 0007 | scaler phase calibration (−step/2 center sampling when representable; underflow would wrap the phase — measured 18 dB cliff) |
 | 0008 | NV12 input + YCC→RGB matrix (BT.601/709, vendor S2.10 coefs; matrix emits 0x00RRGGBB so RGB32 dst needs the ARGB8888 map) |
 | 0009 | phase-underflow carry: window origin −1 input px + phase +1 px when the center correction is unrepresentable (crop origin ≥1 px); window end +1 decimated pair for the bilinear tail (fractional downscale 24→37 dB) |

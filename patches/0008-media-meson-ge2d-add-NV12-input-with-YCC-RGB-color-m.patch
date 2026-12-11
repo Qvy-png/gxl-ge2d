@@ -380,23 +380,30 @@ index 70e35b7..030da46 100644
  	} else {
  		regmap_write(ge2d->map, GE2D_SRC1_Y_START_END,
  			     FIELD_PREP(GE2D_END, ctx->in.pix_fmt.height - 1));
-@@ -522,7 +692,15 @@ static void device_run(void *priv)
+@@ -494,5 +664,23 @@ static void device_run(void *priv)
  	ctx->in.buf = v4l2_m2m_next_src_buf(ctx->fh.m2m_ctx);
  	ctx->out.buf = v4l2_m2m_next_dst_buf(ctx->fh.m2m_ctx);
  
--	if (ge2d_downscale_beyond_decimator(ctx)) {
 +	/*
 +	 * NV12 input needs the canvas provider (no chroma slot in the AXG
 +	 * BADDR regs), no 90/270 rotation (the 4:2:0 chroma pairing
 +	 * breaks under xy_swap) and no scaling (the polyphase window
 +	 * model and the chroma lookahead interact; follow-up).
 +	 */
-+	if ((ctx->in.fmt->yuv && (!ge2d->canvas || ctx->xy_swap ||
-+				  ge2d_scaling_ctx(ctx))) ||
-+	    ge2d_downscale_beyond_decimator(ctx)) {
- 		struct vb2_v4l2_buffer *src, *dst;
- 
- 		src = v4l2_m2m_src_buf_remove(ctx->fh.m2m_ctx);
++	if (ctx->in.fmt->yuv && (!ge2d->canvas || ctx->xy_swap ||
++				  ge2d_scaling_ctx(ctx))) {
++		struct vb2_v4l2_buffer *src, *dst;
++
++		src = v4l2_m2m_src_buf_remove(ctx->fh.m2m_ctx);
++		dst = v4l2_m2m_dst_buf_remove(ctx->fh.m2m_ctx);
++		v4l2_m2m_buf_done(src, VB2_BUF_STATE_ERROR);
++		v4l2_m2m_buf_done(dst, VB2_BUF_STATE_ERROR);
++		v4l2_m2m_job_finish(ge2d->m2m_dev, ctx->fh.m2m_ctx);
++		return;
++	}
++
+ 	ge2d_hw_start(ge2d);
+ }
 @@ -627,9 +805,21 @@ static int ge2d_start_streaming(struct vb2_queue *vq, unsigned int count)
  	if (ret)
  		return ret;
