@@ -507,3 +507,23 @@ features its own header lists as missing. Upstream-worthy series; posting = user
   patches; pristine-v7.2 apply+compile re-verify running. Remaining open work:
   user decision on posting upstream; NV12+rot90 stays rejected (chroma pairing
   under xy_swap — would need per-plane transpose, not planned).
+## 2026-12-11 13:50 — HARDWARE-vs-SOFTWARE EXPERIMENTS (user-requested, in-chat)
+- **EXP C (>2x downscale "deadlock" claim): FALSIFIED.** Test ko with guard disabled
+  (device_run rejection -> false), built from series source, ran on aml-2: 2x/3x/4x/8x
+  downscale of 1280x720 via crop=full+compose=N all COMPLETE (no hang), device healthy
+  after. Pixel verification: 10x10 block pattern, 128x72 blocks -> 4x=32x18, 8x=16x9:
+  **100/100 blocks exact color match at BOTH 4x and 8x**. VERDICT: hardware does >2x
+  downscale correctly; the guard is an over-cautious SOFTWARE leftover (likely from the
+  g5-era driver before patches 0007/0009 fixed window/phase programming). ACTION NEEDED
+  before upstream posting: patch 0006 commit message + guard must be revised (claim
+  "deadlocks the pipeline even with the pre-decimator (live proven)" is false for the
+  shipped series code).
+- **EXP N (NV12+rot90): BLOCKED on aml-2.** aml-2 (.136) went dark on a warm reboot
+  (~13:40, no ping 5+ min; fleet PHY-stall/hang pattern; no serial on aml-2) — power
+  cycle owed by user. Board has blacklist-ge2d-exp.conf + variantN.ko staged in /root/
+  ge2dexp/ — after power cycle: REMOVE blacklist, insmod variantN, run ge2d_nv12rot,
+  analyze dump (tools+analyzer in ~/.hermes/cache/scratch/ge2d-exp/).
+  aml-3/aml-1 NOT viable: aml-3 has pre-series AXG ge2d.ko + unbindable phantom device;
+  aml-1 has no ge2d DT node. aml-4 off-limits (HEVC ladder active).
+- aml-2 state after experiments: rebooted w/ ge2d blacklisted; HEVC unaffected (vdec
+  separate). RESTORE: rm /etc/modprobe.d/blacklist-ge2d-exp.conf after EXP N.
