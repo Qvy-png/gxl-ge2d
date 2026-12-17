@@ -1,5 +1,5 @@
 From 16c0e66f245f1f9b3f5d3b3c600b88d976290c44 Mon Sep 17 00:00:00 2001
-From: Hermes <hermes@fatbird>
+From: qvy <qvy@localhost>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
 Subject: [PATCH 5/10] media: meson-ge2d: translate crops and fix late-ROTATE
  geometry

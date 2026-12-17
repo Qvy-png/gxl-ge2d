@@ -4,10 +4,10 @@ via sysfs (read per job, no reload) to find the DST channel routing that
 makes NV12->RGB32 CSC correct on GXLX2."""
 import subprocess, sys, os
 
-BOARD = "192.168.1.136"
+BOARD = "board-B"
 DEV = "/dev/video1"
 W, H = 64, 48
-SCRATCH = os.path.expanduser("~/.hermes/cache/scratch/ge2d-g5")
+SCRATCH = os.path.expanduser("~/scratch/ge2d-g5")
 
 def ssh(cmd, t=60):
     r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",

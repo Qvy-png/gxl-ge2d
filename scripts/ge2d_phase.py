@@ -13,11 +13,11 @@ usage: ge2d_phase.py <board-ip> <dev> [user]
 """
 import subprocess, sys, os, math
 
-BOARD = sys.argv[1] if len(sys.argv) > 1 else "192.168.1.136"
+BOARD = sys.argv[1] if len(sys.argv) > 1 else "board-B"
 DEV = sys.argv[2] if len(sys.argv) > 2 else "/dev/video1"
 USER = sys.argv[3] if len(sys.argv) > 3 else "root"
 W, H = 64, 48
-SCRATCH = os.path.expanduser("~/.hermes/cache/scratch/ge2d-g4b")
+SCRATCH = os.path.expanduser("~/scratch/ge2d-g4b")
 os.makedirs(SCRATCH, exist_ok=True)
 
 def ssh(cmd, t=60):
@@ -104,7 +104,7 @@ def edge_y(data, x, hout):
     return None
 
 def sws_ref(img, wout, hout, tag):
-    """swscale bilinear reference on fatbird."""
+    """swscale bilinear reference on workstation."""
     ref = f"{SCRATCH}/{tag}_ref.rgb"
     r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo",
                         "-s", f"{W}x{H}", "-pix_fmt", "rgb32", "-i", f"{SCRATCH}/{img}",

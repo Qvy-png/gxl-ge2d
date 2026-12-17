@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """G4b cross-ratio PSNR probe: is one constant phase correction optimal?"""
 import subprocess, sys, os, math
-BOARD, USER, DEV = "192.168.1.136", "root", "/dev/video1"
+BOARD, USER, DEV = "board-B", "root", "/dev/video1"
 W, H = 64, 48
-S = os.path.expanduser("~/.hermes/cache/scratch/ge2d-g4b")
+S = os.path.expanduser("~/scratch/ge2d-g4b")
 
 def ssh(cmd, t=60):
     try:

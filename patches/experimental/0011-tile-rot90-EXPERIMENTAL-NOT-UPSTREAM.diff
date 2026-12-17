@@ -1,4 +1,4 @@
---- /home/qvy/.hermes/cache/scratch/ge2d-exp/ref-ge2d.c	2026-12-11 14:25:31.572539938 +0100
+--- ~/scratch/ge2d-exp/ref-ge2d.c	2026-12-11 14:25:31.572539938 +0100
 +++ /home/qvy/Downloads/aml-x96q-rouge-905l/cache/sources/linux-kernel-worktree/7.2__meson64__arm64/drivers/media/platform/amlogic/meson-ge2d/ge2d.c	2026-12-11 15:23:14.308958969 +0100
 @@ -80,6 +80,10 @@
  	u32 vflip;

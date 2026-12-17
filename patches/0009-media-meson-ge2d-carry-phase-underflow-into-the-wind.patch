@@ -1,5 +1,5 @@
 From c04c94c000000000000000000000000000000009 Mon Sep 17 00:00:00 2001
-From: Hermes <hermes@fatbird>
+From: qvy <qvy@localhost>
 Date: Thu, 10 Dec 2026 12:55:00 +0100
 Subject: [PATCH 9/10] media: meson-ge2d: carry phase underflow into the SRC1 window origin
 

@@ -1,4 +1,4 @@
-From: Hermes Agent <hermes@fatbird>
+From: qvy <qvy@localhost>
 Subject: [PATCH] media: meson-ge2d: fix flip/rotate wiring: hflip must set SRC1_X_REV,
  not SRC1_Y_REV
 

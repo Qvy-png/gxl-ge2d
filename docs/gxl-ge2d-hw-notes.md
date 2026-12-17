@@ -1,6 +1,6 @@
 # GXL/GXLX2 GE2D — hardware ground truth (G1 output)
 
-Established 2026-12-09 (tick 2). Sources: osmc/vero3-linux `4.9` vendor tree
+Established 2026-12-09 (entry 2). Sources: osmc/vero3-linux `4.9` vendor tree
 (cloned at `vendor/vero3-linux/`), Libre Computer `libretech-linux`
 `linux-6.18.y-lc-20261109` snapshot (at `prior-art/libre-snap-ge2d.c`),
 mainline v7.4-rc5 tree (`~/Code/rk3399-h1-enc/src/mainline`), live GXL boot log
@@ -68,7 +68,7 @@ GXL-specific pitfalls documented in their code (saves us live-board burns):
   study-and-reimplement against mainline structure, not blind RE. Decide per
   roadmap goal "upstream-worthy": our minimal series can stop at G3 baseline
   and grow toward Libre's feature set as a separate decision with the user.
-- .136 validation board has `ge2d.ko` on flash (7.2.15-edge-meson64) but
+- board-B validation board has `ge2d.ko` on flash (7.2.15-edge-meson64) but
   **no v4l2-ctl** — install `v4l-utils` before G3, or extend the direct
   harness approach (`~/Code/vpu-bench/vdec_bench.c` pattern).
 - First-access rule still applies (clocks + power domain BEFORE any reg
@@ -77,5 +77,5 @@ GXL-specific pitfalls documented in their code (saves us live-board burns):
 
 ## 5. Board status at G1 close
 - .127 (dev): DOWN — no route/ARP, needs power-on by user.
-- .136 (validation): up, uptime 15 min, RuntimeWatchdogSec=60 armed,
+- board-B (validation): up, uptime 15 min, RuntimeWatchdogSec=60 armed,
   ge2d.ko present, no ge2d DT node (as expected), v4l2-ctl missing.

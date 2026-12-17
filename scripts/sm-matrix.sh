@@ -1,8 +1,8 @@
 #!/bin/bash
 # G6b S-matrix: boot -> insmod -> smoke cycle (rmmod EBUSY => reload requires reboot)
 # usage: sm-matrix.sh <cycle-num>   (one cycle per invocation; RESULT lines greppable)
-B=root@192.168.1.136
-S=~/.hermes/cache/scratch/ge2d-g5f
+B=root@board-B
+S=~/scratch/ge2d-g5f
 CY=$1
 KMD5=$(md5sum $S/ge2d.ko | cut -d' ' -f1)
 

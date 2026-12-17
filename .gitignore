@@ -3,3 +3,4 @@ scripts/ge2d_smoke
 scripts/ge2d_smoke_nv12
 scripts/__pycache__/
 vendor/
+__pycache__/

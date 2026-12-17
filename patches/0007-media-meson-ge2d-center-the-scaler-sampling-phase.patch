@@ -1,5 +1,5 @@
 From 97581f0531c90e3734ba70f177dfa42928064c64 Mon Sep 17 00:00:00 2001
-From: Hermes <hermes@fatbird>
+From: qvy <qvy@localhost>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
 Subject: [PATCH 7/10] media: meson-ge2d: center the scaler sampling phase
 

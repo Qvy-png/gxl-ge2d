@@ -10,11 +10,11 @@ usage: ge2d_dihedral.py <board-ip> <dev> [user]
 """
 import subprocess, sys, os
 
-BOARD = sys.argv[1] if len(sys.argv) > 1 else "192.168.1.136"
+BOARD = sys.argv[1] if len(sys.argv) > 1 else "board-B"
 DEV = sys.argv[2] if len(sys.argv) > 2 else "/dev/video1"
 USER = sys.argv[3] if len(sys.argv) > 3 else "root"
 W, H = 64, 48
-SCRATCH = os.path.expanduser("~/.hermes/cache/scratch/ge2d-g3b")
+SCRATCH = os.path.expanduser("~/scratch/ge2d-g3b")
 os.makedirs(SCRATCH, exist_ok=True)
 
 def ssh(cmd):

@@ -7,9 +7,9 @@ crossing reveals its effective phase offset vs the sws-center model.
 """
 import subprocess, sys, os
 
-BOARD = "192.168.1.136"; DEV = "/dev/video1"; USER = "root"
+BOARD = "board-B"; DEV = "/dev/video1"; USER = "root"
 W, H = 64, 48
-SCRATCH = os.path.expanduser("~/.hermes/cache/scratch/ge2d-g4")
+SCRATCH = os.path.expanduser("~/scratch/ge2d-g4")
 
 def ssh(cmd, t=120):
     r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",

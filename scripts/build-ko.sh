@@ -1,10 +1,10 @@
 #!/bin/bash
-# Module-only build of meson-ge2d against the rouge 7.2 worktree.
-# Recipe burned in over ticks 3/14: KBUILD_MODPOST_WARN (clobbered symvers),
+# Module-only build of meson-ge2d against the board 7.2 worktree.
+# Recipe burned in over entries 3/14: KBUILD_MODPOST_WARN (clobbered symvers),
 # LOCALVERSION must match the running kernel's suffix, BTF section must go.
 # usage: build-ko.sh <out-ko-path>
 set -e
-WT=/home/qvy/Downloads/aml-x96q-rouge-905l/cache/sources/linux-kernel-worktree/7.2__meson64__arm64
+WT=~/Downloads/aml-box-build/cache/sources/linux-kernel-worktree/7.2__meson64__arm64
 OUT=${1:-/tmp/ge2d.ko}
 podman run --rm --security-opt label=disable -v "$WT":/k:z debian:trixie bash -c '
   set -e

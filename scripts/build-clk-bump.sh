@@ -1,7 +1,7 @@
 #!/bin/bash
-# build clk_bump.ko against the rouge 7.2 worktree (same recipe as build-ko.sh)
+# build clk_bump.ko against the board 7.2 worktree (same recipe as build-ko.sh)
 set -e
-WT=/home/qvy/Downloads/aml-x96q-rouge-905l/cache/sources/linux-kernel-worktree/7.2__meson64__arm64
+WT=~/Downloads/aml-box-build/cache/sources/linux-kernel-worktree/7.2__meson64__arm64
 podman run --rm --security-opt label=disable -v "$WT":/k:z -v "$PWD":/p:z debian:trixie bash -c '
   set -e
   apt-get -qq update >/dev/null

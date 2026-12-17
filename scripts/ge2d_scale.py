@@ -3,7 +3,7 @@
 
 Scaling is expressed as compose-rect != crop-rect (Libre/vendor model).
 The HW's phase convention carries a constant sub-pixel offset per axis
-(measured tick 7: eff = ideal + ~0.7 X / ~1.6 Y px at 2x down), so
+(measured entry 7: eff = ideal + ~0.7 X / ~1.6 Y px at 2x down), so
 correctness is verified GEOMETRICALLY (filter-convention-agnostic):
   * sharp-edge positions land within +-1.5 px of the ideal mapping
   * flat regions keep exact colors
@@ -14,11 +14,11 @@ usage: ge2d_scale.py <board-ip> <dev> [user]
 """
 import subprocess, sys, os, math
 
-BOARD = sys.argv[1] if len(sys.argv) > 1 else "192.168.1.136"
+BOARD = sys.argv[1] if len(sys.argv) > 1 else "board-B"
 DEV = sys.argv[2] if len(sys.argv) > 2 else "/dev/video1"
 USER = sys.argv[3] if len(sys.argv) > 3 else "root"
 W, H = 64, 48
-SCRATCH = os.path.expanduser("~/.hermes/cache/scratch/ge2d-g4")
+SCRATCH = os.path.expanduser("~/scratch/ge2d-g4")
 
 def ssh(cmd, t=120):
     r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
@@ -61,11 +61,11 @@ def edge_y(data, x, y0, y1):
     return None
 
 def psnr_vs_sws():
-    """HW down-2x of the ramp vs fatbird-side swscale bilinear reference.
+    """HW down-2x of the ramp vs workstation-side swscale bilinear reference.
     NOTE: reference input is ramp.rgb — by the time this runs, SCRATCH/in.rgb
     is the edge image from the geometry cases (a stale in.rgb ref here once
     reported a bogus 10.6 dB against the correct 37.7 dB)."""
-    # build reference on fatbird (host) from the same ramp
+    # build reference on workstation (host) from the same ramp
     subprocess.run(["scp", "-q", f"{SCRATCH}/ramp.rgb", "/tmp/g4_host_in.rgb"], check=True)
     r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo",
                         "-s", "64x48", "-pix_fmt", "rgb32", "-i", "/tmp/g4_host_in.rgb",

@@ -1,5 +1,5 @@
 From 17f3d1e0e7f120603c9960466d936b87402f464d Mon Sep 17 00:00:00 2001
-From: Hermes <hermes@fatbird>
+From: qvy <qvy@localhost>
 Date: Thu, 10 Dec 2026 11:03:05 +0100
 Subject: [PATCH 4/10] media: meson-ge2d: fix transposed flip bits in CMD_CTRL
 
